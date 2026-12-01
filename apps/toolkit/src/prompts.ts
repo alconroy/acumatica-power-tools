@@ -7,6 +7,8 @@ export const PROMPT_PRESETS = [
   { id: 'gi-help', name: 'Generic Inquiry help', text: 'Using the field context below from Acumatica screen {screenId}, suggest how to add this field to a Generic Inquiry, including the DAC, join hints and any caveats.' },
   { id: 'plain-english', name: 'Plain English', text: 'Explain in plain, non-technical English what the following Acumatica field is and what changing it would affect.' }
 ];
+/** Used by Upgrade Test's Copy for AI. Only {environment} is filled; the failures are appended below it. */
+export const UPGRADE_FAILURE_PROMPT = 'I am testing an Acumatica ERP site ({environment}) after an upgrade by opening its screens one at a time. The screens below failed. Each entry gives the Screen ID, its title, the workspaces it is in, the exception and the server stack trace recorded in the Acumatica trace. For each failure, explain the most likely cause in plain terms, say whether it points to a customization, a generic inquiry, a report or dashboard, or the Acumatica platform itself, and give the first thing to check or fix. Group screens that share a root cause, and say which failures you cannot diagnose from this information alone.';
 export function fillPrompt(text: string, context: Record<string, string>): string {
   const allowed = new Set(['screenId', 'screenName', 'ui', 'environment', 'url']);
   return text.replace(/\{([^{}]+)\}/g, (match, key: string) => allowed.has(key) && Object.hasOwn(context, key) ? context[key] : match);

@@ -5,9 +5,13 @@ import type { EnvironmentProfile, PageContext } from '../../../packages/core/src
 import { mountInspectorPanel } from './features/inspector/panel';
 import { mountEnvironmentPanel } from './features/environment/panel';
 import { mountLinksPanel } from './features/links/panel';
+import { mountUpgradePanel } from './features/upgrade/panel';
+import { mountCustomizationsPanel } from './features/customizations/panel';
 import type { PanelServices, PanelFeature } from './services';
 import { watchTheme } from './theme';
+import { watchInventoryColors } from './inventory-colors';
 watchTheme();
+watchInventoryColors();
 const status = document.querySelector<HTMLElement>('#site-status')!;
 const grant = document.querySelector<HTMLButtonElement>('#grant-access')!;
 let pending: (() => Promise<void>) | null = null;
@@ -40,7 +44,9 @@ const services: PanelServices = {
 const features: PanelFeature[] = [
   mountInspectorPanel(document.querySelector('[data-feature="inspect"]')!, services),
   mountEnvironmentPanel(document.querySelector('[data-feature="environment"]')!, services),
-  mountLinksPanel(document.querySelector('[data-feature="links"]')!, services)
+  mountLinksPanel(document.querySelector('[data-feature="links"]')!, services),
+  mountUpgradePanel(document.querySelector('[data-feature="upgrade"]')!, services),
+  mountCustomizationsPanel(document.querySelector('[data-feature="customizations"]')!, services)
 ];
 for (const feature of features) feature.mount(document.querySelector('[data-feature="' + feature.id + '"]')!);
 function clear(previousTabId?: number) {
@@ -106,6 +112,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(button => {
   button.addEventListener('click', () => {
     document.querySelectorAll<HTMLElement>('[data-feature]').forEach(section => { section.hidden = section.dataset.feature !== button.dataset.tab; });
     document.querySelectorAll('[data-tab]').forEach(tab => tab.setAttribute('aria-selected', String(tab === button)));
+    features.find(feature => feature.id === button.dataset.tab)?.onShown?.();
   });
 });
 document.querySelector('#options')!.addEventListener('click', () => void chrome.runtime.openOptionsPage());

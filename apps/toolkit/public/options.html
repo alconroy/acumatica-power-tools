@@ -20,10 +20,12 @@ DAC: PX.Objects.SO.SOOrder</pre></figure>
 </div></section>
 <section class="ledger" id="preferences"><div class="ledger-head"><span class="num">02</span><h2>Preferences</h2></div><div class="ledger-body settings-list">
 <label class="setting"><span class="setting-text"><span class="setting-title">Classic native resolver <span class="tag">Experimental</span></span><span class="setting-desc">Off by default. When enabled, the Inspect tab offers an explicit button to run Acumatica's native metadata callback and same-origin field-help request. Responses remain in memory.</span></span><input id="experimental" class="switch" type="checkbox"></label>
+<div class="setting colors" id="inventory-colors"><span class="setting-text"><span class="setting-title">Customizations colours</span><span class="setting-desc">The colours of action, field and workflow names under Workflows and automation in the Customizations tab. A colour you pick is saved at once and used in both light and dark appearance. Reset colours returns to the built-in colours, which differ by appearance.</span><span class="color-preview" id="color-preview"><span class="cz-action">Action: printLabel</span> · <span class="cz-field">Field: UsrDept</span> · <span class="cz-workflow">Workflow: SO</span></span></span>
+<span class="color-pickers"><label>Actions<input type="color" id="color-action"></label><label>Fields<input type="color" id="color-field"></label><label>Workflows<input type="color" id="color-workflow"></label><button id="reset-colors" class="ghost" type="button">Reset colours</button></span></div>
 </div></section>
 <section class="ledger" id="about"><div class="ledger-head"><span class="num">03</span><h2>About &amp; privacy</h2></div><div class="ledger-body">
 <ul class="trust"><li>Local processing</li><li>No telemetry</li><li>No credentials</li><li>No external backend</li></ul>
-<p class="muted">Unofficial, not affiliated with Acumatica, Inc.</p>
+<p class="muted">Built and supported by Acugen Consulting, an Acumatica Services Partner. Not an Acumatica product.</p>
 </div></section>
 <section class="ledger" id="tools"><div class="ledger-head"><span class="num">04</span><h2>Other free tools</h2></div><div class="ledger-body tools">
 <div class="tool"><a id="trace-tool" class="tool-card" target="_blank" rel="noopener noreferrer"><img src="images/trace-copier.png" alt="" width="40" height="40"><span><strong>Acumatica Trace Copier</strong><small class="store">Chrome Web Store</small></span></a><p class="also" data-tool="trace"></p></div>

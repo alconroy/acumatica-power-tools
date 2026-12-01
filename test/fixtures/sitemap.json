@@ -1,0 +1,53 @@
+{
+  "workspaces": [
+    {
+      "workspaceID": "aaaaaaaa-0000-4000-8000-000000000001",
+      "title": "Favorites",
+      "subcategories": [
+        { "subcategoryID": "f1", "name": "Pinned", "screens": [
+          { "nodeID": "n1", "screenID": "SO301000", "title": "Sales Orders", "url": "~/Main?ScreenId=SO301000", "pinned": true }
+        ] }
+      ]
+    },
+    {
+      "workspaceID": "11111111-0000-4000-8000-000000000002",
+      "title": "Sales Orders",
+      "subcategories": [
+        { "subcategoryID": "s1", "name": "Transactions", "screens": [
+          { "nodeID": "n2", "screenID": "SO301000", "title": "Sales Orders", "url": "~/Main?ScreenId=SO301000" },
+          { "nodeID": "n3", "screenID": "so302000", "title": "Shipments", "url": "~/Main?ScreenId=SO302000" }
+        ] },
+        { "subcategoryID": "s2", "name": "Inquiries", "screens": [
+          { "nodeID": "n4", "screenID": "SO301000", "title": "Sales Orders (duplicate)", "url": "~/Main?ScreenId=SO301000" },
+          { "nodeID": "n5", "screenID": "ABCD0001", "title": "Fictional Order Review", "url": "~/GenericInquiry/GenericInquiry.aspx?id=00000000-0000-4000-8000-00000000000a" },
+          { "nodeID": "n6", "screenID": "", "title": "External help", "url": "https://help.example/" },
+          { "nodeID": "n7", "screenID": "SO3010", "title": "Seven-character mistake" }
+        ] }
+      ]
+    },
+    {
+      "workspaceID": "22222222-0000-4000-8000-000000000003",
+      "title": "Field Services",
+      "subcategories": [
+        { "subcategoryID": "s3", "name": "Transactions", "screens": [
+          { "nodeID": "n8", "screenID": "FS3001PL", "title": "Service Orders", "url": "~/Main?ScreenId=FS3001PL" },
+          { "nodeID": "n9", "screenID": "ABCDEFGH", "title": "Fictional Dashboard", "url": "~/Main?ScreenId=ABCDEFGH" },
+          { "nodeID": "n10", "screenID": "SO302000", "title": "Shipments", "url": "~/Main?ScreenId=SO302000" }
+        ] }
+      ]
+    },
+    { "workspaceID": "33333333-0000-4000-8000-000000000004", "title": "Empty", "subcategories": [ { "subcategoryID": "s4", "name": "Nothing", "screens": [] } ] },
+    { "workspaceID": "44444444-0000-4000-8000-000000000005", "title": "Links only", "subcategories": [ { "subcategoryID": "s5", "name": "Links", "screens": [ { "nodeID": "n11", "screenID": null, "title": "Wiki" } ] } ] }
+  ],
+  "unassignedScreens": [
+    { "subcategoryID": "u1", "name": "Other", "screens": [
+      { "nodeID": "n12", "screenID": "GL401000", "title": "Account Summary", "url": "~/Main?ScreenId=GL401000" },
+      { "nodeID": "n13", "screenID": "SO301000", "title": "Sales Orders", "url": "~/Main?ScreenId=SO301000" },
+      { "nodeID": "n14", "screenID": "AB0001DB", "title": "Fictional Data View", "url": "~/GenericInquiry/GenericInquiry.aspx?id=00000000-0000-4000-8000-00000000000b" }
+    ] },
+    { "subcategoryID": "u2", "name": "Inquiries", "screens": [] }
+  ],
+  "subcategories": [],
+  "areas": [],
+  "screensAvailableForTiles": [ { "nodeID": "n15", "screenID": "ZZ999999", "title": "Must not be read" } ]
+}

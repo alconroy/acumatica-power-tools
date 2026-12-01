@@ -1,18 +1,20 @@
 # Acumatica Power Tools
 
-Browser extension for Chrome, Microsoft Edge and desktop Firefox that inspects fields, labels environments and opens developer and admin screens on any Acumatica 2026 R1 site, in both Classic and Modern UI.
+Browser extension for Chrome, Microsoft Edge and desktop Firefox that inspects fields, labels environments, opens developer and admin screens, tests that screens still open after an upgrade and lists what a customization package contains, on any Acumatica 2026 R1 site, in both Classic and Modern UI.
 
 Built and supported by Acugen Consulting, an Acumatica Services Partner. Not an Acumatica product.
 
 ## What it does
 
-The toolbar button opens one side panel (a sidebar in Firefox) with three tabs.
+The toolbar button opens one side panel (a sidebar in Firefox) with five tabs.
 
 | Tab | Purpose |
 |---|---|
 | Inspect | Select a field to read its Screen, Graph, View, DAC, Field, data type and binding wherever the page exposes them, each with its source. Open verified DAC Browser links, and copy the technical context or a configurable Copy for AI prompt. Field values are opt-in. |
 | Environment | Name your PROD, TEST, DEV and SANDBOX sites with a colour and optional tenant. A badge at the bottom of matching pages shows where you are. Pin and search sites, and open the same screen in another environment, with a confirmation before PROD. Export and import profiles. |
 | Links | Open Generic Inquiries, Customization Projects, Web Service Endpoints, Request Profiler, Import Scenarios, Audit History, Access Rights, Users and Roles, System Monitor, Automation Schedules, Business Events, Site Map, Apply Updates, Trace and the OpenAPI document in the current site and tenant. Reorder or hide links and add your own by Screen ID. |
+| Upgrade Test | Read the site's own site map, tick the workspaces to check, and open each of their screens in a background tab. Screens are reported as PASS, WARN, FAIL or NOT AVAILABLE from Acumatica's error page, server errors and the exceptions in the Acumatica trace. Pick screens by workspace, by Screen ID prefix, or all generic inquiries or all reports at once. Reports with an active saved version are marked as modified. Stop and resume a run, export a CSV, and copy the failures in full or as a Copy for AI prompt. It only opens screens; it never clicks or saves. |
+| Customizations | Choose or drop a customization package, the ZIP that Export on Customization Projects saves, to see what it contains by name, starting with which customized screens exist in Classic only, in Modern UI only or in both: Classic pages, Modern UI screens, workflow actions and fields, code items, added fields and columns, database scripts, mobile screens, site map entries, reports and files. No source code is shown and compiled code is listed by file name only. The file is read in the browser and nothing is sent anywhere, so it needs no Acumatica page. Copy the list as text, or save a plain-English UAT document (Word) with Pass, Fail and Other boxes for an end user and a consultant, which flags compiled code for separate documentation and testing. |
 
 Nothing is guessed. Metadata the page does not expose is reported as **Not exposed**, never inferred from generated control names. Hidden and password values are never captured.
 

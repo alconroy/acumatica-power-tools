@@ -1,6 +1,7 @@
 import { PROMPT_PRESETS } from './prompts';
 import { STORE_LINKS, STORE_NAMES, WEBSITE, otherStores, primaryStore, type Tool } from './tool-links';
 import { applyTheme, watchTheme } from './theme';
+import { INVENTORY_COLORS_KEY, INVENTORY_COLOR_DEFAULTS, INVENTORY_COLOR_KINDS, applyInventoryColors, watchInventoryColors, type InventoryColorKind, type InventoryColors } from './inventory-colors';
 const preset=document.querySelector<HTMLSelectElement>('#preset')!, prompt=document.querySelector<HTMLTextAreaElement>('#prompt')!;
 const experimental=document.querySelector<HTMLInputElement>('#experimental')!;
 const status=document.querySelector<HTMLElement>('#status')!, dirty=document.querySelector<HTMLElement>('#dirty')!, preview=document.querySelector<HTMLElement>('#prompt-preview')!;
@@ -39,8 +40,23 @@ void chrome.storage.local.get(['aiPrompt','experimentalClassicResolver']).then(s
   saved=snapshot();refresh();
 }).catch(error=>{status.textContent=String(error);});
 const themeInputs=document.querySelectorAll<HTMLInputElement>('input[name=theme]');
-watchTheme(theme=>themeInputs.forEach(input=>{input.checked=input.value===theme;}));
-themeInputs.forEach(input=>input.addEventListener('change',()=>{applyTheme(input.value);void chrome.storage.local.set({theme:input.value});}));
+// Customizations colours are applied and saved as soon as one is picked, like Appearance; they are not part of Save settings.
+let chosenColors:InventoryColors={};
+const colorInput=(kind:InventoryColorKind)=>document.querySelector<HTMLInputElement>('#color-'+kind)!;
+// A kind left at its default shows the current appearance's built-in colour, read from the style sheet.
+const builtInColor=(kind:InventoryColorKind)=>{const value=getComputedStyle(document.documentElement).getPropertyValue('--cz-'+kind).trim().toLowerCase();return /^#[0-9a-f]{6}$/.test(value)?value:INVENTORY_COLOR_DEFAULTS[kind];};
+const showColors=(colors:InventoryColors)=>{chosenColors=applyInventoryColors(colors);for(const kind of INVENTORY_COLOR_KINDS)colorInput(kind).value=chosenColors[kind]??builtInColor(kind);};
+const saveColors=()=>{void Promise.resolve(chrome.storage.local.set({[INVENTORY_COLORS_KEY]:chosenColors})).catch(error=>{status.textContent=String(error);});};
+for(const kind of INVENTORY_COLOR_KINDS){
+  // Dragging in the picker previews live; letting go saves.
+  colorInput(kind).addEventListener('input',()=>{applyInventoryColors({...chosenColors,[kind]:colorInput(kind).value});});
+  colorInput(kind).addEventListener('change',()=>{showColors({...chosenColors,[kind]:colorInput(kind).value});saveColors();});
+}
+document.querySelector('#reset-colors')!.addEventListener('click',()=>{showColors({});saveColors();});
+showColors({});
+watchInventoryColors(showColors);
+watchTheme(theme=>{themeInputs.forEach(input=>{input.checked=input.value===theme;});showColors(chosenColors);});
+themeInputs.forEach(input=>input.addEventListener('change',()=>{applyTheme(input.value);void chrome.storage.local.set({theme:input.value});showColors(chosenColors);}));
 const links=[...document.querySelectorAll<HTMLAnchorElement>('.index a')];
 const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const entry of entries) if(entry.isIntersecting) links.forEach(link=>link.setAttribute('aria-current',String(link.hash==='#'+entry.target.id)));

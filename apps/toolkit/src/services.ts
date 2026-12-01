@@ -11,4 +11,6 @@ export interface PanelFeature {
   id: string; title: string; mount(container: HTMLElement): void;
   onPageContext(page: PageContext): void; onTabChanged(previousTabId?: number): void;
   onMessage?(message: any, sender: chrome.runtime.MessageSender): void;
+  /** Called when the feature's tab is selected in the panel. */
+  onShown?(): void;
 }

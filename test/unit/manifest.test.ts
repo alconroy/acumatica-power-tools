@@ -15,6 +15,11 @@ describe('one source manifest and generated Firefox target', () => {
     expect(target).not.toHaveProperty('minimum_chrome_version');
     expect(target.permissions).toEqual(['activeTab','scripting','storage','clipboardWrite']);
     expect(target.optional_host_permissions).toEqual(source.optional_host_permissions);
+    // Network monitoring is asked for only when an Upgrade Test run starts, in every browser.
+    expect(source.optional_permissions).toEqual(['webRequest']);
+    expect(target.optional_permissions).toEqual(['webRequest']);
+    expect(source.permissions).not.toContain('webRequest');
+    for (const forbidden of ['tabs', 'downloads', '<all_urls>']) expect(JSON.stringify(source)).not.toContain(`"${forbidden}"`);
     expect(target.options_ui).toEqual(source.options_ui);
     expect(source.permissions).toEqual(['activeTab','scripting','storage','sidePanel','clipboardWrite']);
     expect(source).not.toHaveProperty('content_scripts');

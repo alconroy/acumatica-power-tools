@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acumatica Power Tools</title><link rel="stylesheet" href="panel.css"></head>
 <body><main><header><h1>Acumatica Power Tools</h1><p id="page-context">Open an Acumatica page first.</p><span id="environment-badge">UNCLASSIFIED</span><button id="options">Options</button></header>
-<nav aria-label="Tools"><button data-tab="inspect" aria-selected="true">Inspect</button><button data-tab="environment">Environment</button><button data-tab="links">Links</button></nav>
+<nav aria-label="Tools"><button data-tab="inspect" aria-selected="true">Inspect</button><button data-tab="environment">Environment</button><button data-tab="links">Links</button><button data-tab="upgrade">Upgrade Test</button><button data-tab="customizations">Customizations</button></nav>
 <p id="site-status" role="status"></p><button id="grant-access" hidden>Grant access</button>
 <section data-feature="inspect"><span id="ui" class="pill">Unknown UI</span>  <section class="actions"><button id="inspect" class="primary">Inspect a field</button><label><input id="include-value" type="checkbox"> Include current value</label></section>
   <p id="status" role="status">Open an Acumatica screen, then start inspection.</p>
@@ -19,4 +19,21 @@
 </section><section data-feature="links" hidden><header><h2>Developer and admin links</h2><button id="edit-links" aria-pressed="false">Edit</button></header><div id="screen-links" class="link-list"></div>
 <div id="links-editor" hidden><p class="empty">Move links up or down, hide the ones you do not use, or add your own screens.</p><div id="link-rows"></div>
 <form id="custom-link-form"><h3>Add a screen link</h3><div class="row"><label>Label<input name="label" maxlength="60" placeholder="Sales Orders"></label><label>Screen ID<input name="screenId" maxlength="8" placeholder="SO301000" spellcheck="false" autocomplete="off"></label></div><div class="row"><button class="primary" type="submit">Add link</button><button id="reset-links" type="button">Reset to default</button></div></form></div><p role="status"></p><p>Audit History works best with the free <a id="audit-tool" target="_blank" rel="noopener noreferrer">Acumatica Audit Trail Analyzer</a>.</p></section>
+<section data-feature="upgrade" hidden><header><h2>Upgrade test</h2></header>
+<p class="empty">Opens each screen of this site in a tab of its own and reports the ones that fail. It only loads screens; it never clicks or saves.</p>
+<p id="ut-site" role="status">Open an Acumatica page first.</p><button id="ut-load" hidden>Load site map</button><p id="ut-skipped" class="empty" hidden></p>
+<section id="ut-pick" hidden><h2>Workspaces</h2><input id="ut-filter" type="search" placeholder="Find a workspace" aria-label="Find a workspace"><div class="row"><button id="ut-all" type="button">Select all</button><button id="ut-none" type="button">Clear selection</button></div><div id="ut-workspaces"></div><label id="ut-inquiries-row" class="ut-kind" hidden><input id="ut-inquiries" type="checkbox"><span>All generic inquiries</span><small id="ut-inquiries-count"></small></label><label id="ut-reports-row" class="ut-kind" hidden><input id="ut-reports" type="checkbox"><span>All reports</span><small id="ut-reports-count"></small></label><label for="ut-prefix">Or every screen whose Screen ID starts with</label><input id="ut-prefix" type="text" placeholder="GI, FS, NW" spellcheck="false" autocomplete="off"><p id="ut-prefix-note" class="empty"></p><p id="ut-summary" class="empty"></p></section>
+<div class="row"><button id="ut-start" class="primary" disabled>Start</button><button id="ut-stop" hidden>Stop</button><button id="ut-resume" hidden>Resume</button></div>
+<p id="ut-status" role="status"></p><p id="ut-trace" hidden></p>
+<section id="ut-run" hidden><h2>Results</h2><progress id="ut-progress" max="1" value="0" aria-label="Screens tested"></progress><p id="ut-count"></p><p id="ut-totals"></p>
+<div id="ut-filters" class="row" role="group" aria-label="Show results"></div><div id="ut-results"></div>
+<div class="row"><button id="ut-export" disabled>Export CSV</button><button id="ut-copy" disabled>Copy failures</button><button id="ut-copy-ai" disabled>Copy for AI</button><button id="ut-clear">Clear results</button></div></section>
+</section>
+<section data-feature="customizations" hidden><header><h2>Customizations</h2></header>
+<p class="empty">Shows what a customization package contains, by name. The file is read here and is not sent anywhere.</p>
+<div id="cz-drop"><button id="cz-choose" class="primary">Choose package</button><input id="cz-file" type="file" accept=".zip,.xml" aria-label="Package file" hidden><p class="empty">or drop a package .zip or a project.xml here. Export on Customization Projects saves one.</p></div>
+<p id="cz-status" role="status"></p>
+<section id="cz-result" hidden><h2 id="cz-name"></h2><p id="cz-details"></p><p id="cz-counts"></p><p id="cz-compiled" role="note" hidden></p><div id="cz-groups"></div><p id="cz-other" hidden></p></section>
+<div class="row"><button id="cz-copy" disabled>Copy inventory</button><button id="cz-uat" disabled>UAT document</button><button id="cz-clear" disabled>Clear</button></div>
+</section>
 </main><script src="panel.js"></script></body></html>

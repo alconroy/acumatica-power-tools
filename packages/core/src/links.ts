@@ -1,4 +1,4 @@
-import { SCREEN_ID } from './screens';
+import { SCREEN_ID, SITE_MAP_SCREEN_ID } from './screens';
 import type { PageContext } from './types';
 const DAC_NAME = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 
@@ -21,6 +21,19 @@ export function siteRoot(pageUrl: string): string {
 export function buildSiteScreenUrl(pageUrl: string, screenId: string): string | null {
   if (!SCREEN_ID.test(screenId)) return null;
   const url = new URL('Main', siteRoot(pageUrl));
+  url.searchParams.set('ScreenId', screenId.toUpperCase());
+  return url.href;
+}
+/** Site root without any `(W(n))` window segment, so a tab opened from it is given a window of its own. */
+export function testSiteRoot(pageUrl: string): string {
+  const root = new URL(siteRoot(pageUrl));
+  const kept = root.pathname.split('/').filter(segment => segment && !/^\(W\(\d+\)\)$/i.test(decodeURIComponent(segment)));
+  return new URL(`/${kept.join('/')}${kept.length ? '/' : ''}`, root.origin).href;
+}
+/** Screen URL for the Upgrade Test tab; the ID comes from the site map, so the site map pattern applies. */
+export function buildTestScreenUrl(pageUrl: string, screenId: string): string | null {
+  if (!SITE_MAP_SCREEN_ID.test(screenId)) return null;
+  const url = new URL('Main', testSiteRoot(pageUrl));
   url.searchParams.set('ScreenId', screenId.toUpperCase());
   return url.href;
 }

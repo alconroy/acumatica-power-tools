@@ -1,4 +1,4 @@
-// Verification ported from D:/AcumaticaAuditAnalyzer/tools/package.mjs (MIT).
+// Verification ported from the Acumatica Audit Trail Analyzer's packaging script (MIT).
 // Read archive bytes after writing: never trust a normalized ZIP file list.
 import { inflateRawSync } from 'node:zlib';
 import { readFileSync, readdirSync, statSync } from 'node:fs';

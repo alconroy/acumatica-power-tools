@@ -1,0 +1,175 @@
+<Customization level="200" description="Fictional loyalty add-on" product-version="26.100">
+    <Info IsISV="True" />
+    <Page path="~/pages/zz/zz301000.aspx" ControlId="100" pageSource="SECRET-PAGE-SOURCE &lt;px:PXFormView runat=server&gt;">
+        <PXFormView ID="form" ParentId="phF_ContentPlaceHolder1" TypeFullName="PX.Web.UI.PXFormView">SECRET-PAGE-MARKUP</PXFormView>
+    </Page>
+    <Page path="~/pages/so/so301000.aspx" ControlId="101" pageSource="SECRET-PAGE-SOURCE" />
+    <Page path="~/pages/ar/ar301000.aspx" ControlId="102" pageSource="SECRET-PAGE-SOURCE" />
+    <Page path="~/pages/zz/zzly6010.aspx" ControlId="103" pageSource="SECRET-PAGE-SOURCE" />
+    <Graph ClassName="LoyaltyEntry" FileType="NewGraph" IsNew="True" Source="SECRET-CSHARP-SOURCE">
+        <CDATA name="Source"><![CDATA[public class LoyaltyEntry { /* SECRET-CSHARP-SOURCE */ }]]></CDATA>
+    </Graph>
+    <Graph ClassName="SOOrderEntry" FileType="ExistingGraph" Source="SECRET-CSHARP-SOURCE" />
+    <DAC type="PX.Objects.SO.SOOrder">
+        <Field FieldName="UsrLoyaltyPoints" TypeName="int" MapDbTable="SOOrder" StorageName="AddColumn" TextAttributes="SECRET-ATTRIBUTES [PXDBInt]" />
+        <Field FieldName="UsrLoyaltyTier" TypeName="string" MapDbTable="SOOrder" StorageName="AddColumn" TextAttributes="SECRET-ATTRIBUTES" />
+        <Field TypeName="bool" />
+    </DAC>
+    <Table TableName="SOOrder">
+        <Column TableName="SOOrder" ColumnName="UsrLoyaltyPoints" ColumnType="int" AllowNull="True" IsNewColumn="True" />
+    </Table>
+    <Table TableName="SOOrder">
+        <Column TableName="SOOrder" ColumnName="UsrLoyaltyTier" ColumnType="nvarchar" AllowNull="True" MaxLength="10" IsNewColumn="True" IsUnicode="True" />
+        <Column TableName="SOOrder" ColumnName="OrderDesc" ColumnType="nvarchar" MaxLength="512" />
+    </Table>
+    <Table TableName="ZZLoyaltyTier" />
+    <Sql TableName="ZZLoyaltyTier" TableSchemaXml="#CDATA">
+        <CDATA name="TableSchemaXml"><![CDATA[SECRET-TABLE-SCHEMA <table name="ZZLoyaltyTier" />]]></CDATA>
+    </Sql>
+    <Sql TableName="ZZSeedTiers" CustomScript="#CDATA">
+        <CDATA name="CustomScript"><![CDATA[SECRET-SQL-SCRIPT INSERT INTO ZZLoyaltyTier VALUES (1)]]></CDATA>
+    </Sql>
+    <Sql TableName="ZZLoyaltyHistory">
+        <CDATA name="TableSchemaXml"><![CDATA[SECRET-TABLE-SCHEMA]]></CDATA>
+    </Sql>
+    <Sql TableName="ZZLoyaltyAudit">
+        <CustomScript>SECRET-SQL-SCRIPT</CustomScript>
+    </Sql>
+    <Automation screen="ZZ301000">
+        <Actions ScreenID="ZZ301000">
+            <Action IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="False" ActionName="Release" ActionType="G" WindowMode="S" BatchMode="False" After="SECRET-WORKFLOW-DEFINITION" HideCondition="SECRET-WORKFLOW-DEFINITION" MenuFolderType="SECRET-WORKFLOW-DEFINITION">
+                <Param IsActive="True" Name="SECRET-WORKFLOW-DEFINITION" Value="SECRET-WORKFLOW-DEFINITION" ActionName="Release" />
+                <StateActionFields>
+                    <StateActionField IsActive="True" FieldName="SECRET-WORKFLOW-DEFINITION" ActionName="Release" Value="SECRET-WORKFLOW-DEFINITION" />
+                </StateActionFields>
+                <NextActions />
+            </Action>
+            <Action IsActive="False" IsSystem="True" IsCustomized="True" IsCustomizedRecursive="False" ActionName="putOnHold" ActionType="G" WindowMode="S" DisableCondition="SECRET-WORKFLOW-DEFINITION" />
+            <Action IsActive="True" ActionName="loyaltyHistory" DisplayName="Loyalty History" ActionType="P" WindowMode="L" DestinationScreenID="ZZ401000" Icon="SECRET-WORKFLOW-DEFINITION">
+                <Param IsActive="True" Name="SECRET-WORKFLOW-DEFINITION" Value="SECRET-WORKFLOW-DEFINITION" ActionName="loyaltyHistory" FromSchema="False" />
+            </Action>
+            <Action IsActive="True" ActionName="printLoyaltyStatement" DisplayName="Print Loyalty Statement" ActionType="R" WindowMode="N" DestinationScreenID="ZZ641000" MenuFolderType="SECRET-WORKFLOW-DEFINITION">
+                <Param IsActive="True" Name="SECRET-WORKFLOW-DEFINITION" Value="SECRET-WORKFLOW-DEFINITION" ActionName="printLoyaltyStatement" />
+            </Action>
+            <Action IsActive="True" ActionName="findTiers" DisplayName="Find Tiers" ActionType="S" WindowMode="W" DestinationScreenID="ZZ301000" />
+            <Category IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="False" DisplayName="SECRET-WORKFLOW-DEFINITION" CategoryName="SECRET-WORKFLOW-DEFINITION" />
+            <Category IsActive="True" IsSystem="True" IsCustomized="True" IsCustomizedRecursive="False" DisplayName="SECRET-WORKFLOW-DEFINITION" CategoryName="SECRET-WORKFLOW-DEFINITION" After="SECRET-WORKFLOW-DEFINITION">
+                <OriginalState IsActive="True" DisplayName="SECRET-WORKFLOW-DEFINITION" CategoryName="SECRET-WORKFLOW-DEFINITION" />
+            </Category>
+        </Actions>
+        <Fields ScreenID="ZZ301000">
+            <Field IsActive="True" DisplayName="Loyalty Tier" FieldName="UsrLoyaltyTier" ObjectName="PX.Objects.SO.SOOrder" IsFromSchema="False" RequiredCondition="SECRET-WORKFLOW-DEFINITION" DefaultValue="SECRET-WORKFLOW-DEFINITION" />
+        </Fields>
+        <WorkflowContainer ScreenID="ZZ301000" EnableWorkflowIDField="False" FlowTypeField="SECRET-WORKFLOW-DEFINITION" StateField="SECRET-WORKFLOW-DEFINITION">
+            <Workflow IsActive="False" IsSystem="True" IsSystemReadonly="True" IsCustomized="False" IsCustomizedRecursive="False" WorkflowGUID="00000000-0000-4000-8000-000000000005" WorkflowID="QT" SysWorkflowID="QT" Description="Quote">
+                <States>
+                    <State IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="False" Identifier="H" Layout="SECRET-WORKFLOW-DEFINITION" />
+                </States>
+            </Workflow>
+            <Workflow IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="True" WorkflowGUID="00000000-0000-4000-8000-000000000006" WorkflowID="SO" SysWorkflowID="SO" Description="Sales Order">
+                <States>
+                    <State IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="True" Identifier="H" Layout="SECRET-WORKFLOW-DEFINITION" />
+                    <State IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="False" Identifier="N" Layout="SECRET-WORKFLOW-DEFINITION" />
+                </States>
+                <StateActions>
+                    <StateAction IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="False" ActionName="Release" StateName="H" Connotation="SECRET-WORKFLOW-DEFINITION" />
+                    <StateAction IsActive="True" ActionName="loyaltyHistory" StateName="H" IsTopLevel="True" Connotation="SECRET-WORKFLOW-DEFINITION" />
+                </StateActions>
+                <StateProperties>
+                    <StateProperty IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="False" FieldName="SECRET-WORKFLOW-DEFINITION" ObjectName="SECRET-WORKFLOW-DEFINITION" StateName="H" DefaultValue="SECRET-WORKFLOW-DEFINITION" />
+                    <StateProperty IsActive="True" FieldName="UsrLoyaltyTier" ObjectName="PX.Objects.SO.SOOrder" StateName="H" IsRequired="True" DefaultValue="SECRET-WORKFLOW-DEFINITION" />
+                </StateProperties>
+                <Transitions>
+                    <Transition IsActive="True" IsSystem="True" IsCustomized="True" IsCustomizedRecursive="False" TransitionID="00000000-0000-4000-8000-000000000007" ActionName="Release" FromStateName="H" TargetStateName="N" ConditionID="00000000-0000-4000-8000-000000000008" />
+                    <Transition IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="False" TransitionID="00000000-0000-4000-8000-000000000009" ActionName="SECRET-WORKFLOW-DEFINITION" FromStateName="N" TargetStateName="H" />
+                </Transitions>
+                <OnEnterStateFields>
+                    <OnEnterStateField IsActive="True" StateName="N" FieldName="UsrLoyaltyPoints" IsFromScheme="True" Value="SECRET-WORKFLOW-DEFINITION" />
+                </OnEnterStateFields>
+                <StateWidgets>
+                    <StateWidget IsActive="True" Title="SECRET-WORKFLOW-DEFINITION" />
+                </StateWidgets>
+            </Workflow>
+            <Workflow IsActive="True" WorkflowGUID="00000000-0000-4000-8000-00000000000a" WorkflowID="LY" Description="Loyalty Order">
+                <States>
+                    <State IsActive="True" Identifier="A" Layout="SECRET-WORKFLOW-DEFINITION" />
+                </States>
+                <Transitions>
+                    <Transition IsActive="True" ActionName="SECRET-WORKFLOW-DEFINITION" FromStateName="A" TargetStateName="B" />
+                </Transitions>
+            </Workflow>
+        </WorkflowContainer>
+    </Automation>
+    <Automation screen="SO301000">
+        <Actions ScreenID="SO301000">
+            <Action IsActive="True" ActionName="printLoyaltyCard" DisplayName="Print Loyalty Card" ActionType="R" WindowMode="N" DestinationScreenID="ZZ641000" />
+        </Actions>
+    </Automation>
+    <Automation screen="SO301000">
+        <Actions ScreenID="SO301000">
+            <Action IsActive="True" ActionName="printLoyaltyCard" DisplayName="Print Loyalty Card" ActionType="R" WindowMode="N" DestinationScreenID="ZZ641000" />
+            <Action IsActive="True" ActionName="futureKind" ActionType="Z" WindowMode="Q" />
+            <Action IsActive="True" />
+        </Actions>
+        <Conditions ScreenID="SO301000">SECRET-WORKFLOW-DEFINITION</Conditions>
+    </Automation>
+    <Automation screen="AR301000">
+        <Actions ScreenID="AR301000">
+            <Action IsActive="True" IsSystem="True" IsCustomized="False" IsCustomizedRecursive="False" ActionName="Release" ActionType="G" WindowMode="S" After="SECRET-WORKFLOW-DEFINITION" />
+        </Actions>
+    </Automation>
+    <MobileSiteMap ScreenID="ZZ301000" Type="add" Script="SECRET-MOBILE-SCRIPT add screen ZZ301000 { }" />
+    <MobileSiteMap ScreenID="ZZ301000" Type="update" Script="SECRET-MOBILE-SCRIPT" />
+    <MobileSiteMap ScreenID="SO301000" Type="update" Script="SECRET-MOBILE-SCRIPT" />
+    <MobileSiteMap ScreenID="GL301000" Type="remove" Script="SECRET-MOBILE-SCRIPT" />
+    <MobileSiteMap ScreenID="sitemap" Type="update" Script="SECRET-MOBILE-SCRIPT" />
+    <File AppRelativePath="Bin\Fictional.Loyalty.dll" />
+    <File AppRelativePath="Pages\ZZ\ZZ301000.aspx" />
+    <File AppRelativePath="Pages\ZZ\ZZ401000.aspx" />
+    <File AppRelativePath="Pages\ZZ\ZZ401000.aspx.cs" />
+    <PerTenantFile AppRelativePath="screens\ZZ\ZZ301000\ZZ301000.html" ScreenId="ZZ301000" FileID="00000000-0000-4000-8000-000000000001" />
+    <PerTenantFile AppRelativePath="screens\ZZ\ZZ301000\ZZ301000.ts" ScreenId="ZZ301000" />
+    <PerTenantFile AppRelativePath="screens\SO\SO301000\extensions\SO301000_Loyalty.html" ScreenId="SO301000" />
+    <PerTenantFile AppRelativePath="screens\shared\loyalty-badge.css" />
+    <PerTenantFile AppRelativePath="screens\ZZ\ZZLY6010\ZZLY6010.html" ScreenId="ZZLY6010" />
+    <PerTenantFile AppRelativePath="screens\ZZ\ZZLY5010\ZZLY5010.html" ScreenId="zzly5010" />
+    <SiteMapNode>
+        <data-set>
+            <relations format-version="3" relations-version="20240201" main-table="SiteMap">SECRET-RELATIONS</relations>
+            <layout>SECRET-LAYOUT</layout>
+            <data>
+                <SiteMap>
+                    <row Position="100" Title="Loyalty Tiers" Url="~/pages/zz/zz301000.aspx" ScreenID="ZZ301000" NodeID="00000000-0000-4000-8000-000000000002" />
+                    <row Position="110" Title="Loyalty History" Url="~/pages/zz/zz401000.aspx" ScreenID="ZZ401000" />
+                    <row Position="120" Title="External Loyalty Portal" Url="https://loyalty.example/" />
+                </SiteMap>
+                <MUIWorkspace>
+                    <row WorkspaceID="00000000-0000-4000-8000-000000000003" Title="Loyalty" />
+                </MUIWorkspace>
+            </data>
+        </data-set>
+    </SiteMapNode>
+    <Report Name="zz641000.rpx">
+        <Report version="20261201" Name="report1">SECRET-REPORT-DEFINITION</Report>
+    </Report>
+    <WikiArticle>
+        <data-set>
+            <data>
+                <WikiPage>
+                    <row Name="Loyalty_Guide" Folder="1" PageID="00000000-0000-4000-8000-000000000004">SECRET-WIKI-CONTENT</row>
+                    <row Name="Loyalty_Tiers" Folder="0">SECRET-WIKI-CONTENT</row>
+                </WikiPage>
+                <WikiPageLanguage>
+                    <row Title="SECRET-WIKI-CONTENT" />
+                </WikiPageLanguage>
+            </data>
+        </data-set>
+    </WikiArticle>
+    <GenericInquiryScreen>
+        <data-set>SECRET-INQUIRY-DEFINITION</data-set>
+    </GenericInquiryScreen>
+    <GenericInquiryScreen>
+        <data-set>SECRET-INQUIRY-DEFINITION</data-set>
+    </GenericInquiryScreen>
+    <Dashboard>SECRET-DASHBOARD-DEFINITION</Dashboard>
+</Customization>
