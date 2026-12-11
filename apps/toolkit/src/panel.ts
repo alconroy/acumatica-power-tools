@@ -39,7 +39,11 @@ const services: PanelServices = {
       } else if (!isTransientNavigationError(error)) status.textContent = error instanceof Error ? error.message : 'This page is unavailable.';
     }
   },
-  setField(field) { services.field = field; const page = preferPageContext(services.page, field.page); if (page) updateContext(page); }
+  setField(field) { services.field = field; const page = preferPageContext(services.page, field.page); if (page) updateContext(page); },
+  openUpgradeScreens(screenIds, sourceLabel) {
+    selectTab('upgrade');
+    features.find(feature => feature.id === 'upgrade')?.loadScreenSelection?.(screenIds, sourceLabel);
+  }
 };
 const features: PanelFeature[] = [
   mountInspectorPanel(document.querySelector('[data-feature="inspect"]')!, services),
@@ -48,6 +52,11 @@ const features: PanelFeature[] = [
   mountUpgradePanel(document.querySelector('[data-feature="upgrade"]')!, services),
   mountCustomizationsPanel(document.querySelector('[data-feature="customizations"]')!, services)
 ];
+function selectTab(tabId: string) {
+  document.querySelectorAll<HTMLElement>('[data-feature]').forEach(section => { section.hidden = section.dataset.feature !== tabId; });
+  document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.tab === tabId)));
+  features.find(feature => feature.id === tabId)?.onShown?.();
+}
 for (const feature of features) feature.mount(document.querySelector('[data-feature="' + feature.id + '"]')!);
 function clear(previousTabId?: number) {
   generation++;
@@ -109,11 +118,7 @@ chrome.tabs.onUpdated.addListener((id, change) => {
 });
 chrome.storage.onChanged.addListener(() => { if (services.page) updateContext(services.page); });
 document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(button => {
-  button.addEventListener('click', () => {
-    document.querySelectorAll<HTMLElement>('[data-feature]').forEach(section => { section.hidden = section.dataset.feature !== button.dataset.tab; });
-    document.querySelectorAll('[data-tab]').forEach(tab => tab.setAttribute('aria-selected', String(tab === button)));
-    features.find(feature => feature.id === button.dataset.tab)?.onShown?.();
-  });
+  button.addEventListener('click', () => { if (button.dataset.tab) selectTab(button.dataset.tab); });
 });
 document.querySelector('#options')!.addEventListener('click', () => void chrome.runtime.openOptionsPage());
 void services.getTab().then(tab => services.run(() => services.ensureInjected(tab.id!))).catch(() => undefined);

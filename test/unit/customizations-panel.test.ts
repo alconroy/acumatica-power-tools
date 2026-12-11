@@ -15,10 +15,10 @@ const packageBytes = (xml = XML) => zipSync({ 'project.xml': strToU8(xml), 'Bin/
 function file(name: string, bytes: Uint8Array, gate: Promise<void> = Promise.resolve()) {
   return { name, size: bytes.length, slice: (start: number, end: number) => ({ arrayBuffer: () => gate.then(() => bytes.slice(start, end).buffer) }) } as unknown as File;
 }
-function mount() {
+function mount(openUpgradeScreens = vi.fn()) {
   document.body.innerHTML = readFileSync('apps/toolkit/public/panel.html', 'utf8');
   const container = document.querySelector<HTMLElement>('[data-feature=customizations]')!;
-  const feature = mountCustomizationsPanel(container, { page: null, field: null } as PanelServices);
+  const feature = mountCustomizationsPanel(container, { page: null, field: null, openUpgradeScreens } as unknown as PanelServices);
   const $ = (selector: string) => container.querySelector<HTMLElement>(selector)!;
   const status = () => $('#cz-status').textContent;
   const drag = (type: string, files: unknown[], target: Element = container, types = ['Files']) => {
@@ -27,13 +27,13 @@ function mount() {
     target.dispatchEvent(event);
     return event as Event & { dataTransfer: { dropEffect: string } };
   };
-  const choose = (chosen: File) => {
+  const choose = (...chosen: File[]) => {
     const input = $('#cz-file') as HTMLInputElement;
-    Object.defineProperty(input, 'files', { configurable: true, value: [chosen] });
+    Object.defineProperty(input, 'files', { configurable: true, value: chosen });
     input.dispatchEvent(new Event('change'));
   };
   const shown = () => vi.waitFor(() => expect($('#cz-result').hidden).toBe(false));
-  return { container, feature, $, status, drag, choose, shown };
+  return { container, feature, $, status, drag, choose, shown, openUpgradeScreens };
 }
 const groupTitles = (container: HTMLElement) => [...container.querySelectorAll('.cz-group > summary span')].map(item => item.textContent);
 
@@ -48,8 +48,8 @@ it('starts empty and shows the inventory of a chosen package', async () => {
   expect($('#cz-name').textContent).toBe('Fictional[26.100][1.0].zip');
   expect([...$('#cz-details').children].map(item => item.textContent)).toEqual(['Built for Acumatica 26.100', 'Fictional loyalty add-on', 'Marked as an ISV solution']);
   expect($('#cz-counts').textContent).toContain('4 Classic pages · 5 Modern UI screens · 3 workflow items');
-  expect(groupTitles(container)).toEqual(['Classic and Modern UI', 'Customized Classic pages', 'Modern UI screens', 'Workflows and automation', 'Code items', 'Data access classes', 'Table changes', 'Database scripts', 'Mobile app screens', 'Site map', 'Reports', 'Wiki articles', 'Files']);
-  expect($('#cz-other').textContent).toBe('Also contains: GenericInquiryScreen × 2, Dashboard × 1');
+  expect(groupTitles(container)).toEqual(['Classic and Modern UI', 'Customized Classic pages', 'Modern UI screens', 'Workflows and automation', 'Code items', 'Data access classes', 'Table changes', 'Database scripts', 'Mobile app screens', 'Site map', 'Generic inquiries', 'Dashboards', 'Access rights', 'Reports', 'Wiki articles', 'Files']);
+  expect($('#cz-other').textContent).toBe('Also contains: BpEvent × 1, SharedFilter × 1');
   const dac = [...container.querySelectorAll('.cz-entry')].find(entry => entry.querySelector('.cz-name')!.textContent === 'PX.Objects.SO.SOOrder')!;
   expect(dac.querySelector('small')!.textContent).toBe('3 fields');
   expect([...dac.querySelectorAll('li')].map(item => item.textContent)).toContain('UsrLoyaltyPoints (int)');
@@ -98,20 +98,55 @@ it('shows the same inventory for a dropped package and for a loose project.xml',
   expect(second.$('#cz-groups').innerHTML).toBe(fromZip);
 });
 
-it('highlights the drop area for a dragged file and asks for one file when given two or none', async () => {
-  const { container, status, drag } = mount();
+it('highlights the drop area for dragged files, compares two dropped packages, and rejects empty drops', async () => {
+  const { container, $, status, drag, shown, openUpgradeScreens } = mount();
   const over = drag('dragover', []);
   expect(over.defaultPrevented).toBe(true);
   expect(over.dataTransfer.dropEffect).toBe('copy');
   expect(container.classList.contains('cz-over')).toBe(true);
-  drag('drop', [file('a.zip', packageBytes()), file('b.zip', packageBytes())]);
+  const pkgA = '<Customization level="100" product-version="26.100"><Page path="~/pages/so/so301000.aspx" /><Page path="~/pages/ar/ar301000.aspx" /><Graph ClassName="SOOrderEntry" /></Customization>';
+  const pkgB = '<Customization level="200" product-version="26.100"><Page path="~/pages/so/so301000.aspx" /><PerTenantFile AppRelativePath="screens/AR/AR301000/x.html" ScreenId="AR301000" /><Graph ClassName="SOOrderEntry" /></Customization>';
+  drag('drop', [file('b.zip', packageBytes(pkgB)), file('a.zip', packageBytes(pkgA))]);
   expect(container.classList.contains('cz-over')).toBe(false);
-  expect(status()).toBe('Drop one package file.');
+  await shown();
+  expect($('#cz-name').textContent).toBe('2 packages (publish order)');
+  expect(($('#cz-conflicts') as HTMLDetailsElement).open).toBe(true);
+  expect($('#cz-conflicts summary small').textContent).toBe('2 conflicts');
+  expect($('#cz-coverage').textContent).toContain('AR301000 (split across packages)');
+  const uatBtn = $('#cz-uat') as HTMLButtonElement;
+  expect(uatBtn.disabled).toBe(false);
+  const clickedDownloads: string[] = [];
+  const urls = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+  urls.createObjectURL = () => 'blob:multi-uat'; urls.revokeObjectURL = () => undefined;
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clickedDownloads.push(this.download); });
+  try {
+    uatBtn.click();
+    expect(clickedDownloads).toEqual(['a + 1 more UAT.docx']);
+  } finally { clickSpy.mockRestore(); delete urls.createObjectURL; delete urls.revokeObjectURL; }
+  const testBtn = $('#cz-test-upgrade') as HTMLButtonElement;
+  expect(testBtn.disabled).toBe(false);
+  expect(testBtn.textContent).toBe('Test 2 screens');
+  testBtn.click();
+  expect(openUpgradeScreens).toHaveBeenCalledWith(['AR301000', 'SO301000'], '2 customization packages');
   // Dragged text or a link carries no file.
   expect(drag('dragover', [], container, ['text/plain']).defaultPrevented).toBe(true);
   expect(container.classList.contains('cz-over')).toBe(false);
   drag('drop', [], container, ['text/plain']);
-  expect(status()).toBe('Drop one package file.');
+  expect(status()).toBe('Drop one or more package files.');
+});
+
+it('can add a second package with Add package and send a single package’s screens to Upgrade Test', async () => {
+  const { $, choose, shown, openUpgradeScreens } = mount();
+  choose(file('Fictional.zip', packageBytes()));
+  await shown();
+  const testBtn = $('#cz-test-upgrade') as HTMLButtonElement;
+  expect(testBtn.textContent).toBe('Test 8 screens');
+  testBtn.click();
+  expect(openUpgradeScreens).toHaveBeenCalledWith(['AR301000', 'SO301000', 'ZZ0001DB', 'ZZ301000', 'ZZ401000', 'ZZGI0001', 'ZZLY5010', 'ZZLY6010'], 'Fictional.zip');
+  // Clicking Add package appends instead of replacing.
+  ($('#cz-add') as HTMLButtonElement).click();
+  choose(file('Extra.zip', packageBytes(SMALL)));
+  await vi.waitFor(() => expect($('#cz-name').textContent).toBe('2 packages (publish order)'));
 });
 
 it('stops a file dropped elsewhere on the panel from replacing the panel', () => {
@@ -211,7 +246,7 @@ it('saves a UAT document as a Word file built from the shown inventory', async (
   uat.click();
   expect(clicked).toEqual([{ download: 'Fictional[26.100][1.0] UAT.docx', href: 'blob:fictional' }]);
   expect(blobs[0].type).toBe(DOCX_TYPE);
-  expect(status()).toBe('Saved Fictional[26.100][1.0] UAT.docx: 50 tests. Compiled code is flagged in it for separate documentation and testing.');
+  expect(status()).toBe('Saved Fictional[26.100][1.0] UAT.docx: 54 tests. Compiled code is flagged in it for separate documentation and testing.');
   // The file is a real Word package holding the tests and the compiled code warning, and nothing but names.
   const bytes = await new Promise<ArrayBuffer>(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result as ArrayBuffer); reader.readAsArrayBuffer(blobs[0]); });
   const body = strFromU8(unzipSync(new Uint8Array(bytes))['word/document.xml']);

@@ -20,6 +20,7 @@ const ui = container.querySelector<HTMLElement>('#ui')!;
 let currentTabId: number | undefined;
 let experimental = false;
 const copyAiButton = container.querySelector<HTMLButtonElement>('#copy-ai')!;
+const redactToggle = container.querySelector<HTMLInputElement>('#inspect-redact');
 const experimentalHint = container.querySelector<HTMLElement>('#experimental-hint')!;
 let currentDocumentId = '';
 let currentFrameId: number | undefined;
@@ -260,7 +261,14 @@ function onMessage(message: any, sender: chrome.runtime.MessageSender) {
     status.className = 'error';
   }
 }
-const settingsChanged = () => void chrome.storage.local.get('experimentalClassicResolver').then(settings => { experimental = settings.experimentalClassicResolver === true; renderResult(); });
+const settingsChanged = () => void chrome.storage.local.get(['experimentalClassicResolver', 'redactForAi']).then(settings => {
+  experimental = settings.experimentalClassicResolver === true;
+  if (redactToggle) redactToggle.checked = settings.redactForAi !== false;
+  renderResult();
+});
+redactToggle?.addEventListener('change', () => {
+  void chrome.storage.local.set({ redactForAi: redactToggle.checked }).catch(() => undefined);
+});
 chrome.storage.onChanged.addListener(settingsChanged);
 chrome.tabs?.onUpdated?.addListener((tabId, change) => { if (change.status === 'loading' || change.url) parked.delete(tabId); });
 chrome.tabs?.onRemoved?.addListener(tabId => { parked.delete(tabId); });

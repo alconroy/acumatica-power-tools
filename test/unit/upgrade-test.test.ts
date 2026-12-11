@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildSiteScreenUrl, buildTestScreenUrl, testSiteRoot } from '../../packages/core/src/links';
 import {
-  DETAILS_LIMIT, TIMING, classifyLanding, classifyTraceMessage, countByStatus, evaluateScreen, formatFailures, formatRunSummary, isScreenRequest,
-  isModifiedReport, messageFromErrorUrl, minimumRunSeconds, reportLabel, settleDecision, summarize, summarizeReport, toCsv, traceFindings, type ScreenEvidence, type TestResult, type TraceIncident
+  DETAILS_LIMIT, TIMING, classifyLanding, classifyTraceMessage, countByStatus, diffRuns, evaluateScreen, formatDiffSummary, formatFailures, formatRunSummary, isScreenRequest,
+  isModifiedReport, messageFromErrorUrl, minimumRunSeconds, parseUpgradeCsv, reportLabel, settleDecision, summarize, summarizeReport, toCsv, traceFindings, type ScreenEvidence, type TestResult, type TraceIncident
 } from '../../packages/core/src/upgrade-test';
 
 const incident = (screenId: string, messages: Partial<TraceIncident['messages'][number]>[], extra: Partial<TraceIncident> = {}): TraceIncident => ({
@@ -220,5 +220,52 @@ describe('modified reports', () => {
     expect(lines[1]).toBe('"AR641000","Invoice/Memo","Receivables","FAIL","Boom","stack","Modified","28","2026-10-15","\'=Logo ""moved""","28"');
     expect(lines[2]).toBe('"GL632000","Trial Balance","","PASS","","","Standard","","","","0"');
     expect(formatFailures([modified, standard])).toBe('## AR641000 · Invoice/Memo\nWorkspaces: Receivables\nResult: FAIL: Boom\nReport: Modified report · version 28 active · created 2026-10-15 · =Logo "moved"\n\nstack');
+  });
+});
+
+describe('baseline CSV parsing and run comparison', () => {
+  it('parses an exported Upgrade Test CSV (with BOM, quoted fields and formula guards) and rejects non-matching files', () => {
+    const csv = '\uFEFF' + toCsv([
+      { id: 'SO301000', title: '=Sales "Orders"', workspaces: ['Sales'], status: 'PASS', note: '', details: '' },
+      { id: 'SO302000', title: 'Shipments', workspaces: ['Sales'], status: 'FAIL', note: 'Old error\nline 2', details: 'trace' },
+      { id: 'AR641000', title: 'Invoice', workspaces: ['Receivables'], status: 'PASS', note: '', details: '', report: { versions: 4, active: { version: 4, created: '2026-10-01', description: '' } } }
+    ]);
+    const parsed = parseUpgradeCsv(csv);
+    expect(parsed).toEqual([
+      { id: 'SO301000', title: '=Sales "Orders"', status: 'PASS', note: '', modified: false, activeVersion: '' },
+      { id: 'SO302000', title: 'Shipments', status: 'FAIL', note: 'Old error\nline 2', modified: false, activeVersion: '' },
+      { id: 'AR641000', title: 'Invoice', status: 'PASS', note: '', modified: true, activeVersion: '4' }
+    ]);
+    expect(parseUpgradeCsv('Name,Value\nfoo,bar')).toBeNull();
+    expect(parseUpgradeCsv('')).toBeNull();
+  });
+
+  it('classifies regressions, fixes, report changes, new screens and missing baseline entries', () => {
+    const baseline = parseUpgradeCsv(toCsv([
+      { id: 'SO301000', title: 'Sales Orders', workspaces: [], status: 'PASS', note: '', details: '' },
+      { id: 'SO302000', title: 'Shipments', workspaces: [], status: 'FAIL', note: 'Old', details: '' },
+      { id: 'AR641000', title: 'Invoice', workspaces: [], status: 'PASS', note: '', details: '', report: { versions: 1, active: null } },
+      { id: 'GL401000', title: 'Account Summary', workspaces: [], status: 'PASS', note: '', details: '' },
+      { id: 'CM301000', title: 'Old Screen', workspaces: [], status: 'PASS', note: '', details: '' }
+    ]))!;
+    const current: TestResult[] = [
+      { id: 'SO301000', title: 'Sales Orders', workspaces: [], status: 'FAIL', note: 'SqlException', details: '' },
+      { id: 'SO302000', title: 'Shipments', workspaces: [], status: 'PASS', note: '', details: '' },
+      { id: 'AR641000', title: 'Invoice', workspaces: [], status: 'PASS', note: '', details: '', report: { versions: 2, active: { version: 2, created: '2026-12-01', description: '' } } },
+      { id: 'GL401000', title: 'Account Summary', workspaces: [], status: 'PASS', note: '', details: '' },
+      { id: 'FS3001PL', title: 'Service Orders', workspaces: [], status: 'PASS', note: '', details: '' }
+    ];
+    const diff = diffRuns(current, baseline);
+    expect(diff.regressions).toBe(1);
+    expect(diff.fixed).toBe(1);
+    expect(diff.changed).toBe(1);
+    expect(diff.added).toBe(1);
+    expect(diff.unchanged).toBe(1);
+    expect(diff.missing.map(e => e.id)).toEqual(['CM301000']);
+    expect(diff.byId.get('SO301000')).toEqual({ kind: 'regression', previousStatus: 'PASS', label: 'Regression (was PASS)' });
+    expect(diff.byId.get('SO302000')).toEqual({ kind: 'fixed', previousStatus: 'FAIL', label: 'Fixed (was FAIL)' });
+    expect(diff.byId.get('AR641000')).toEqual({ kind: 'changed', previousStatus: 'PASS', label: 'Newly modified' });
+    expect(diff.byId.get('FS3001PL')).toEqual({ kind: 'new', label: 'New' });
+    expect(formatDiffSummary('before.csv', diff)).toBe('Compared with before.csv: 1 regression · 1 fixed · 1 changed · 1 new · 1 unchanged');
   });
 });

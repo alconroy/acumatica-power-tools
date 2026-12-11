@@ -2,8 +2,8 @@ import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
 import { unzipSync, strFromU8 } from 'fflate';
-import { inventoryFromProject } from '../../packages/core/src/customization-project';
-import { AS_AGREED, COMPILED_TITLE, buildUatPlan, packageLabel, uatDocument, uatFileName } from '../../packages/core/src/uat-plan';
+import { analyzePackages, inventoryFromProject } from '../../packages/core/src/customization-project';
+import { AS_AGREED, COMPILED_TITLE, buildMultiUatPlan, buildUatPlan, multiUatFileName, packageLabel, uatDocument, uatFileName } from '../../packages/core/src/uat-plan';
 import { DOCX_TYPE, docxBytes, docxParts, storedZip, xmlText, type DocBlock } from '../../packages/core/src/docx';
 
 const parse = (text: string) => new DOMParser().parseFromString(text, 'application/xml');
@@ -16,8 +16,8 @@ it('splits the tests between the people who use the system and the consultant, a
   const built = plan();
   expect(built.title).toBe('User acceptance tests: Fictional[26.100][1.0]');
   expect(built.parts.map(part => `${part.audience}: ${part.sections.map(item => item.title).join(' | ')}`)).toEqual([
-    'End user: Screen AR301000 | Screen GL301000 | Screen SO301000 | Screen ZZ301000 — Loyalty Tiers | Screen ZZ401000 — Loyalty History | Screen ZZLY5010 | Screen ZZLY6010 | Reports | Mobile app menu | Menus | Added fields',
-    'Consultant: Before testing starts | Compiled code | Code in the package | Database | Classic and Modern UI gaps | Items this document does not list']);
+    'End user: Screen AR301000 | Screen GL301000 | Screen SO301000 | Screen ZZ301000 — Loyalty Tiers | Screen ZZ401000 — Loyalty History | Screen ZZLY5010 | Screen ZZLY6010 | Reports | Generic inquiries | Dashboards | Mobile app menu | Menus | Added fields',
+    'Consultant: Before testing starts | Compiled code | Code in the package | Database | Access rights | Classic and Modern UI gaps | Items this document does not list']);
   const ids = built.parts.map(part => part.sections.flatMap(item => item.rows.map(row => row.id)));
   expect(ids[0].slice(0, 3)).toEqual(['U-1', 'U-2', 'U-3']);
   expect(ids[1].slice(0, 2)).toEqual(['C-1', 'C-2']);
@@ -95,9 +95,12 @@ it('gives the consultant the publish, database, coverage and unlisted-item check
   expect(tests('Database')).toContain('After publishing, check the table SOOrder: UsrLoyaltyPoints (int), new; UsrLoyaltyTier (nvarchar), new; OrderDesc (nvarchar). => The columns exist and the records that were already there are unchanged.');
   expect(tests('Database')).toContain('Check the database script for ZZSeedTiers. => It ran without error and the data is as the developer describes.');
   expect(tests('Classic and Modern UI gaps').map(test => test.split(' is customized')[0].split(' has Modern')[0])).toEqual(['~/pages/ar/ar301000.aspx', 'Pages\\ZZ\\ZZ401000.aspx', 'Screen zzly5010']);
+  expect(tests('Generic inquiries')).toContain('Open the generic inquiry ZZ-LoyaltyOrders (ZZGI0001) and check its results and filters. => It opens with no error message and shows the expected columns and rows.');
+  expect(tests('Dashboards')).toEqual(['Open the dashboard Loyalty Overview (ZZ0001DB). => It opens with no error message and every widget loads its data.']);
+  expect(tests('Access rights')).toEqual([`Sign in as an ordinary user with the agreed role and open Loyalty Tiers (ZZ301000) (GrantAll). => Access matches what was agreed for each role. ${AS_AGREED}`]);
   expect(tests('Items this document does not list')).toEqual([
-    'The package also holds 2 items of type GenericInquiryScreen. Find each one in the Customization Project Editor and test it. => Each one is named in Notes with its own result.',
-    'The package also holds 1 item of type Dashboard. Find it in the Customization Project Editor and test it. => Each one is named in Notes with its own result.']);
+    'The package also holds 1 item of type BpEvent. Find it in the Customization Project Editor and test it. => Each one is named in Notes with its own result.',
+    'The package also holds 1 item of type SharedFilter. Find it in the Customization Project Editor and test it. => Each one is named in Notes with its own result.']);
 });
 
 it('carries only names: no source, script, markup or definition reaches the document', () => {
@@ -149,4 +152,34 @@ it('escapes whatever a package name holds and writes a ZIP any reader accepts', 
   // The checksum in the local header is the standard CRC-32 of the entry.
   expect(new DataView(zip.buffer).getUint32(14, true)).toBe(crc32(data));
   expect(Array.from(storedZip([{ name: 'a.xml', data }]))).toEqual(Array.from(storedZip([{ name: 'a.xml', data }])));
+});
+
+it('builds a combined multi-package UAT plan with publish order, conflicts, combined coverage, and valid DOCX XML', () => {
+  const pkgA = inventoryFromProject(parse('<Customization level="10" product-version="26.100"><Page path="~/Pages/SO/SO301000.aspx" /><Page path="~/Pages/AR/AR301000.aspx" /><File AppRelativePath="Bin\\First.dll" /></Customization>'))!;
+  const pkgB = inventoryFromProject(parse('<Customization level="20" product-version="26.100"><Page path="~/Pages/SO/SO301000.aspx" /><PerTenantFile AppRelativePath="screens/AR/AR301000/x.html" ScreenId="AR301000" /></Customization>'))!;
+  const multi = analyzePackages([{ fileName: 'Second.zip', inventory: pkgB }, { fileName: 'First.zip', inventory: pkgA }]);
+  expect(multiUatFileName(multi)).toBe('First + 1 more UAT.docx');
+
+  const combined = buildMultiUatPlan(multi, '11 December 2026');
+  expect(combined.title).toBe('User acceptance tests: 2 packages');
+  expect(combined.compiled).toEqual(['First.zip: Bin\\First.dll']);
+  expect(combined.facts[0]).toEqual(['Packages (publish order)', '1. First.zip (level 10) → 2. Second.zip (level 20)']);
+
+  // AR301000 has Classic in First.zip and Modern in Second.zip -> combined screen has both, no UI gap!
+  const arSection = combined.parts[0].sections.find(s => s.title === 'Screen AR301000')!;
+  expect(arSection.intro).toContain('Packages: First.zip, Second.zip.');
+  expect(arSection.rows).toHaveLength(2);
+
+  // Consultant part includes Conflicts and overlaps (SO301000) and only SO301000 as a Classic-only gap.
+  const consultant = combined.parts[1].sections;
+  expect(consultant.map(s => s.title)).toEqual(['Before testing starts', 'Conflicts and overlaps', 'Compiled code', 'Classic and Modern UI gaps']);
+  expect(consultant[1].rows[0].test).toContain('Classic page: ~/Pages/SO/SO301000.aspx');
+  expect(consultant[3].rows).toHaveLength(1);
+  expect(consultant[3].rows[0].test).toContain('SO301000.aspx');
+
+  // Generates well-formed DOCX XML with matching checkbox count.
+  const bytes = docxBytes(uatDocument(combined), { footer: combined.title });
+  const files = unzipSync(bytes);
+  for (const [name, data] of Object.entries(files)) expect(parse(strFromU8(data)).getElementsByTagName('parsererror').length, name).toBe(0);
+  expect(strFromU8(files['word/document.xml']).match(/<w14:checkbox>/g)!.length).toBe(combined.testCount * 3 + 6);
 });

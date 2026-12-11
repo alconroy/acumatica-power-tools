@@ -20,6 +20,7 @@ export interface SelectedScreen { screenId: string; title: string; workspaces: s
 
 export const UNASSIGNED_ID = 'unassigned';
 export const UNASSIGNED_TITLE = 'Not in a workspace';
+export const DIRECT_WORKSPACE = 'Not in site map';
 
 function cleanScreens(list: unknown, count: { skipped: number }): SiteMapScreen[] {
   const seen = new Set<string>(), screens: SiteMapScreen[] = [];
@@ -89,6 +90,13 @@ export function selectScreens(workspaces: SiteMapWorkspace[], selectedIds: Itera
       if (existing) existing.workspaces.push(workspace.title);
       else byId.set(screen.screenId, { screenId: screen.screenId, title: screen.title, workspaces: [workspace.title] });
     }
+  }
+  // A full eight-character Screen ID absent from the page's visible workspaces/unassigned list
+  // (for example a hidden screen, a tile-only screen, or a screen handed off from Customizations)
+  // can still be opened directly via Main?ScreenId=<ID>; the site's redirect decides NOT AVAILABLE.
+  for (const prefix of prefixes) {
+    if (!SITE_MAP_SCREEN_ID.test(prefix) || byId.has(prefix)) continue;
+    byId.set(prefix, { screenId: prefix, title: '', workspaces: [DIRECT_WORKSPACE] });
   }
   return [...byId.values()];
 }
@@ -364,4 +372,151 @@ export function countByStatus(results: Pick<TestResult, 'status'>[]): Record<Tes
   const counts: Record<TestStatus, number> = { PASS: 0, WARN: 0, FAIL: 0, 'NOT AVAILABLE': 0 };
   for (const result of results) counts[result.status]++;
   return counts;
+}
+
+// ---------- baseline CSV comparison ----------
+
+export interface BaselineEntry {
+  id: string;
+  title: string;
+  status: TestStatus;
+  note: string;
+  modified: boolean;
+  activeVersion: string;
+}
+
+export type DiffKind = 'regression' | 'fixed' | 'changed' | 'new' | 'unchanged';
+export interface ResultDiff {
+  kind: DiffKind;
+  previousStatus?: TestStatus;
+  label: string;
+}
+export interface RunDiff {
+  byId: Map<string, ResultDiff>;
+  regressions: number;
+  fixed: number;
+  changed: number;
+  added: number;
+  unchanged: number;
+  missing: BaselineEntry[];
+}
+
+/** RFC 4180 CSV parser handling quoted fields, escaped quotes, embedded newlines and leading UTF-8 BOM. */
+function parseCsvRows(text: string): string[][] {
+  const clean = text.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [], field = '', quoted = false, i = 0;
+  while (i < clean.length) {
+    const ch = clean[i];
+    if (quoted) {
+      if (ch === '"' && clean[i + 1] === '"') { field += '"'; i += 2; continue; }
+      if (ch === '"') { quoted = false; i++; continue; }
+      field += ch; i++; continue;
+    }
+    if (ch === '"' && field === '') { quoted = true; i++; continue; }
+    if (ch === ',') { row.push(field); field = ''; i++; continue; }
+    if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && clean[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some(cell => cell !== '')) rows.push(row);
+      row = []; i++; continue;
+    }
+    field += ch; i++;
+  }
+  if (field !== '' || row.length) {
+    row.push(field);
+    if (row.some(cell => cell !== '')) rows.push(row);
+  }
+  return rows;
+}
+
+const stripFormulaPrefix = (value: string) => /^'[=+\-@]/.test(value) ? value.slice(1) : value;
+const VALID_STATUSES = new Set<string>(STATUSES);
+
+/**
+ * Parses an Upgrade Test CSV previously saved by Export CSV. Returns null when the file does not
+ * carry the expected `Screen ID` and `Result` header columns or has no usable rows.
+ */
+export function parseUpgradeCsv(text: string): BaselineEntry[] | null {
+  const rows = parseCsvRows(text);
+  if (rows.length < 2) return null;
+  const header = rows[0].map(cell => cell.trim().toLowerCase());
+  const idCol = header.indexOf('screen id');
+  const statusCol = header.indexOf('result');
+  if (idCol < 0 || statusCol < 0) return null;
+  const titleCol = header.indexOf('title');
+  const noteCol = header.indexOf('message');
+  const reportCol = header.indexOf('report');
+  const versionCol = header.indexOf('active version');
+
+  const entries = new Map<string, BaselineEntry>();
+  for (const row of rows.slice(1)) {
+    const id = stripFormulaPrefix(row[idCol] || '').trim().toUpperCase();
+    const status = stripFormulaPrefix(row[statusCol] || '').trim().toUpperCase();
+    if (!SITE_MAP_SCREEN_ID.test(id) || !VALID_STATUSES.has(status)) continue;
+    entries.set(id, {
+      id,
+      title: titleCol >= 0 ? stripFormulaPrefix(row[titleCol] || '').trim() : '',
+      status: status as TestStatus,
+      note: noteCol >= 0 ? stripFormulaPrefix(row[noteCol] || '').trim() : '',
+      modified: reportCol >= 0 && stripFormulaPrefix(row[reportCol] || '').trim().toLowerCase() === 'modified',
+      activeVersion: versionCol >= 0 ? stripFormulaPrefix(row[versionCol] || '').trim() : ''
+    });
+  }
+  return entries.size ? [...entries.values()] : null;
+}
+
+/** Compares current Upgrade Test results against a baseline CSV run. */
+export function diffRuns(current: TestResult[], baseline: BaselineEntry[]): RunDiff {
+  const baseById = new Map(baseline.map(entry => [entry.id, entry]));
+  const byId = new Map<string, ResultDiff>();
+  const seen = new Set<string>();
+  let regressions = 0, fixed = 0, changed = 0, added = 0, unchanged = 0;
+
+  for (const item of current) {
+    seen.add(item.id);
+    const prev = baseById.get(item.id);
+    if (!prev) {
+      added++;
+      byId.set(item.id, { kind: 'new', label: 'New' });
+      continue;
+    }
+    const nowMod = isModifiedReport(item);
+    const nowVer = item.report?.active ? String(item.report.active.version) : '';
+    if (prev.status === item.status) {
+      if (prev.modified !== nowMod || (nowMod && prev.activeVersion && prev.activeVersion !== nowVer)) {
+        changed++;
+        byId.set(item.id, { kind: 'changed', previousStatus: prev.status, label: prev.modified ? 'Report changed' : 'Newly modified' });
+      } else {
+        unchanged++;
+        byId.set(item.id, { kind: 'unchanged', previousStatus: prev.status, label: '' });
+      }
+      continue;
+    }
+    const isRegression = item.status === 'FAIL' || (prev.status === 'PASS' && item.status === 'WARN');
+    const isFixed = item.status === 'PASS' && (prev.status === 'FAIL' || prev.status === 'WARN');
+    if (isRegression) {
+      regressions++;
+      byId.set(item.id, { kind: 'regression', previousStatus: prev.status, label: `Regression (was ${prev.status})` });
+    } else if (isFixed) {
+      fixed++;
+      byId.set(item.id, { kind: 'fixed', previousStatus: prev.status, label: `Fixed (was ${prev.status})` });
+    } else {
+      changed++;
+      byId.set(item.id, { kind: 'changed', previousStatus: prev.status, label: `Was ${prev.status}` });
+    }
+  }
+  const missing = baseline.filter(entry => !seen.has(entry.id));
+  return { byId, regressions, fixed, changed, added, unchanged, missing };
+}
+
+export function formatDiffSummary(fileName: string, diff: RunDiff): string {
+  const parts = [
+    diff.regressions ? `${diff.regressions} ${diff.regressions === 1 ? 'regression' : 'regressions'}` : '0 regressions',
+    diff.fixed ? `${diff.fixed} fixed` : '',
+    diff.changed ? `${diff.changed} changed` : '',
+    diff.added ? `${diff.added} new` : '',
+    diff.unchanged ? `${diff.unchanged} unchanged` : ''
+  ].filter(Boolean);
+  return `Compared with ${fileName}: ${parts.join(' · ')}`;
 }

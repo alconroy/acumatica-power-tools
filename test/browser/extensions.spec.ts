@@ -247,7 +247,7 @@ test('toolkit starts with one worker and its features render on fictional fixtur
     await customizations.locator('#cz-file').setInputFiles({name:'Fictional[26.100][1.0].zip',mimeType:'application/zip',buffer:packageZip});
     await expect(customizations.locator('#cz-name')).toHaveText('Fictional[26.100][1.0].zip');
     await expect(customizations.locator('#cz-counts')).toContainText('4 Classic pages · 5 Modern UI screens · 3 workflow items');
-    await expect(customizations.locator('.cz-group')).toHaveCount(13);
+    await expect(customizations.locator('.cz-group')).toHaveCount(16);
     // Compiled code is called out in bold red under the counts, naming the file.
     const compiledNote=customizations.locator('#cz-compiled');
     await expect(compiledNote).toHaveText(/^This package contains compiled code: Bin.Fictional\.Loyalty\.dll\.Compiled code cannot be read from the package\./);
@@ -258,7 +258,7 @@ test('toolkit starts with one worker and its features render on fictional fixtur
     await expect(coverage.locator('.cz-entry .cz-head')).toHaveText(['Classic only2 pages','Modern UI only1 screen','In both3 screens']);
     await coverage.locator('details.cz-entry',{hasText:'Classic only'}).locator('summary').click();
     await expect(coverage.getByText('~/pages/ar/ar301000.aspx',{exact:true})).toBeVisible();
-    await expect(customizations.locator('#cz-other')).toHaveText('Also contains: GenericInquiryScreen × 2, Dashboard × 1');
+    await expect(customizations.locator('#cz-other')).toHaveText('Also contains: BpEvent × 1, SharedFilter × 1');
     await customizations.locator('.cz-group',{hasText:'Data access classes'}).locator('summary').first().click();
     await expect(customizations.getByText('PX.Objects.SO.SOOrder',{exact:true})).toBeVisible();
     // A workflow entry opens to what is new or modified on the screen, each action with its type, and no unchanged system part.
@@ -297,7 +297,12 @@ test('toolkit starts with one worker and its features render on fictional fixtur
     await expect(customizations.locator('#cz-result')).toBeHidden();
     await customizations.dispatchEvent('drop',{dataTransfer:dropped});
     await expect(customizations.locator('#cz-name')).toHaveText('project.xml');
-    await expect(customizations.locator('.cz-group')).toHaveCount(13);
+    await expect(customizations.locator('.cz-group')).toHaveCount(16);
+    // Clicking Test N screens switches to Upgrade Test and prefills its Screen IDs.
+    await customizations.locator('#cz-test-upgrade').click();
+    await expect(shell.locator('[data-feature=upgrade]')).toBeVisible();
+    await expect(shell.locator('#ut-prefix')).toHaveValue(/SO301000/);
+    await shell.getByRole('button',{name:'Customizations',exact:true}).click();
     // Nothing was requested while the package was read.
     expect(requests).toEqual([]);
     // At 360 px the tab bar wraps to a second row, so all five tabs are in view without scrolling it.

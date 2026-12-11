@@ -73,6 +73,44 @@ const QUANTITY_FIELD = {
   currentValue: { state: 'unavailable', source: 'user-disabled' }
 };
 
+// Upgrade Test: a finished run on the fictional UAT site. Shapes follow StoredRun and TestResult.
+const UAT_URL = 'https://uat.northwind.example/ERP/Main?CompanyID=UAT&ScreenId=SO301000';
+const UAT_CONTEXT = { ...PAGE_CONTEXT, url: UAT_URL, tenant: available('UAT', 'url:CompanyID') };
+const SITE_MAP = {
+  found: true,
+  workspaces: [
+    { id: 'sales', title: 'Sales Orders', screens: [['SO301000', 'Sales Orders'], ['SO302000', 'Shipments'], ['SO303000', 'Invoices'], ['SO641000', 'Sales Order', 'report'], ['GI000101', 'Open Orders by Customer', 'inquiry']].map(([screenId, title, kind]) => ({ screenId, title, kind })) },
+    { id: 'inventory', title: 'Inventory', screens: [['IN202500', 'Stock Items'], ['IN301000', 'Receipts'], ['IN401000', 'Inventory Summary']].map(([screenId, title]) => ({ screenId, title })) },
+    { id: 'purchasing', title: 'Purchases', screens: [['PO301000', 'Purchase Orders'], ['PO302000', 'Purchase Receipts'], ['PO641000', 'Purchase Order', 'report']].map(([screenId, title, kind]) => ({ screenId, title, kind })) },
+    { id: 'service', title: 'Field Service', screens: [['FS300100', 'Service Orders'], ['FS300200', 'Appointments']].map(([screenId, title]) => ({ screenId, title })) },
+    { id: 'loyalty', title: 'Loyalty', screens: [['ZZ301000', 'Loyalty Orders'], ['ZZ401000', 'Loyalty Balances']].map(([screenId, title]) => ({ screenId, title })) },
+    { id: 'finance', title: 'Receivables', screens: [['AR301000', 'Invoices and Memos'], ['AR302000', 'Payments and Applications'], ['AR641000', 'Invoice/Memo', 'report']].map(([screenId, title, kind]) => ({ screenId, title, kind })) }
+  ],
+  unassigned: []
+};
+const result = (id, title, workspace, status = 'PASS', note = '', details = '', report) => ({ id, title, workspaces: [workspace], status, note, details, ...(report ? { report } : {}) });
+const UPGRADE_RESULTS = [
+  result('ZZ301000', 'Loyalty Orders', 'Loyalty', 'FAIL', "SQL error: Invalid column name 'UsrLoyaltyTier'", "PX.Data.PXDatabaseException: Invalid column name 'UsrLoyaltyTier'.\n   at PX.Data.PXDatabaseProviderBase.Select(...)\n   at Fictional.Loyalty.LoyaltyEntry.Orders_RowSelected(...)"),
+  result('SO641000', 'Sales Order', 'Sales Orders', 'PASS', '', '', { versions: 3, active: { version: 3, created: '2026-06-14', description: 'Loyalty points on the order form' } }),
+  result('FS300200', 'Appointments', 'Field Service', 'WARN', 'Did not finish loading in 60 s'),
+  result('SO301000', 'Sales Orders', 'Sales Orders'),
+  result('SO302000', 'Shipments', 'Sales Orders'),
+  result('SO303000', 'Invoices', 'Sales Orders'),
+  result('GI000101', 'Open Orders by Customer', 'Sales Orders'),
+  result('IN202500', 'Stock Items', 'Inventory'),
+  result('IN301000', 'Receipts', 'Inventory'),
+  result('IN401000', 'Inventory Summary', 'Inventory'),
+  result('PO301000', 'Purchase Orders', 'Purchases'),
+  result('PO302000', 'Purchase Receipts', 'Purchases'),
+  result('PO641000', 'Purchase Order', 'Purchases', 'PASS', '', '', { versions: 1, active: null }),
+  result('FS300100', 'Service Orders', 'Field Service', 'NOT AVAILABLE', 'Not available on this site'),
+  result('ZZ401000', 'Loyalty Balances', 'Loyalty'),
+  result('AR301000', 'Invoices and Memos', 'Receivables'),
+  result('AR302000', 'Payments and Applications', 'Receivables'),
+  result('AR641000', 'Invoice/Memo', 'Receivables', 'PASS', '', '', { versions: 0, active: null })
+];
+const UPGRADE_RUN = { upgradeTestRun: { siteRoot: 'https://uat.northwind.example/ERP/', startedAt: '2026-12-08T09:12:00.000Z', state: 'done', total: UPGRADE_RESULTS.length, remaining: [], results: UPGRADE_RESULTS, trace: { ok: true }, environment: 'Northwind UAT' } };
+
 const LINES = [
   ['NWHQ', 'PMP-IMP-200', 'Impeller, 200 mm', 'MAIN', 'EA', '6.00', '185.00', '1,110.00'],
   ['NWHQ', 'PMP-SEAL-45', 'Seal kit, 45 mm', 'MAIN', 'EA', '4.00', '92.50', '370.00'],
@@ -82,7 +120,7 @@ const LINES = [
 ];
 
 /** A neutral, generic ERP sales-order page. Not modelled on any vendor's product chrome. */
-function mockPage({ highlight = false, badge = null } = {}) {
+function mockPage({ highlight = false, badge = null, host = 'northwind.example', query = 'CompanyID=Live&amp;ScreenId=SO301000' } = {}) {
   const field = (label, value, extra = '') => `<label class="f"><span>${label}</span><b class="${extra}">${value}</b></label>`;
   const rows = LINES.map((line, index) => `<tr class="${index === 1 ? 'sel' : ''}">${line.map((cell, column) =>
     `<td class="${column >= 5 ? 'num' : ''}"${index === 1 && column === 5 ? ' id="qty"' : ''}>${cell}</td>`).join('')}</tr>`).join('');
@@ -120,7 +158,7 @@ td{padding:7px;border-bottom:1px solid #edf0f3;white-space:nowrap;overflow:hidde
 .foot{display:flex;justify-content:flex-start;gap:24px;padding-top:10px;font-size:12px;color:#52606d}.foot b{color:#1f2933}
 .overlay{position:fixed;pointer-events:none;box-sizing:border-box;border:3px solid #1769aa;border-radius:3px}
 </style></head><body>
-<div class="addr"><span class="dots"><i></i><i></i><i></i></span><span class="url">🔒&nbsp;<b>northwind.example</b>/ERP/Main?CompanyID=Live&amp;ScreenId=SO301000</span></div>
+<div class="addr"><span class="dots"><i></i><i></i><i></i></span><span class="url">🔒&nbsp;<b>${host}</b>/ERP/Main?${query}</span></div>
 <div class="top"><span class="logo">NP</span><span class="co">Northwind Pumps (demo)</span><span class="search">Search…</span><span class="user">DU</span></div>
 <div class="wrap"><nav class="rail"><div>Favorites</div><div>Dashboards</div><div class="on">Sales</div><div>Inventory</div><div>Purchasing</div><div>Service</div><div>Finance</div><div>Reports</div></nav>
 <main><div class="crumb">Sales › Orders</div><h1>Sales Orders</h1>
@@ -154,7 +192,7 @@ async function addPageBadge(page, profile) {
 }
 
 /** Installs the extension API stubs the panel and options pages use, before their scripts run. */
-function installChrome({ settings, manifest, tabUrl }) {
+function installChrome({ settings, manifest, tabUrl, session = null, scriptResult = null }) {
   const state = globalThis;
   state.__runtimeListeners = [];
   const changeListeners = [];
@@ -167,10 +205,11 @@ function installChrome({ settings, manifest, tabUrl }) {
   state.chrome = {
     runtime: { getManifest: () => manifest, openOptionsPage: async () => {}, sendMessage: async () => ({ ok: true }), onMessage: { addListener: listener => state.__runtimeListeners.push(listener), removeListener() {} } },
     tabs: { query: async () => [{ id: 7, url: tabUrl }], onActivated: event, onUpdated: event, onRemoved: event, create: async () => {}, update: async () => {}, sendMessage: async () => {} },
-    scripting: { executeScript: async () => [] },
+    scripting: { executeScript: async () => scriptResult ? [{ result: scriptResult }] : [] },
     permissions: { onAdded: event, request: async () => true },
     storage: {
       local: { get: async keys => pick(keys), set: async value => { Object.assign(settings, value); } },
+      ...(session ? { session: { get: async () => ({ ...session }), set: async value => { Object.assign(session, value); }, remove: async () => {} } } : {}),
       onChanged: { addListener: listener => changeListeners.push(listener), removeListener() {} }
     }
   };
@@ -182,21 +221,22 @@ function watch(page, label) {
   page.on('console', message => { if (message.type() === 'error') errors.push(`${label} console: ${message.text()}`); });
 }
 
-async function openPanel(context, settings) {
+async function openPanel(context, settings, { pageContext = PAGE_CONTEXT, badge = 'PROD · Northwind Live', session = null, scriptResult = null } = {}) {
+  const expected = `${pageContext.screenId.value} · ${pageContext.ui} UI`;
   const page = await context.newPage();
   watch(page, 'panel');
   await page.setViewportSize({ width: PANEL, height: HEIGHT });
-  await page.addInitScript(installChrome, { settings, manifest, tabUrl: PAGE_URL });
+  await page.addInitScript(installChrome, { settings, manifest, tabUrl: pageContext.url, session, scriptResult });
   await page.goto(pathToFileURL(path.join(dist, 'panel.html')).href);
   await page.waitForLoadState('load');
   // The panel learns the active tab asynchronously; resend the readiness report until it is accepted.
   for (let attempt = 0; attempt < 40; attempt++) {
-    await page.evaluate(context => { for (const listener of globalThis.__runtimeListeners) listener({ type: 'TOOLKIT_PAGE_READY', page: context }, { tab: { id: 7 }, frameId: 0 }); }, PAGE_CONTEXT);
-    if (await page.locator('#page-context').textContent() === 'SO301000 · modern UI') break;
+    await page.evaluate(context => { for (const listener of globalThis.__runtimeListeners) listener({ type: 'TOOLKIT_PAGE_READY', page: context }, { tab: { id: 7 }, frameId: 0 }); }, pageContext);
+    if (await page.locator('#page-context').textContent() === expected) break;
     await page.waitForTimeout(50);
   }
-  if (await page.locator('#page-context').textContent() !== 'SO301000 · modern UI') throw new Error('The panel did not accept the page context.');
-  await page.locator('#environment-badge', { hasText: 'PROD · Northwind Live' }).waitFor();
+  if (await page.locator('#page-context').textContent() !== expected) throw new Error('The panel did not accept the page context.');
+  await page.locator('#environment-badge', { hasText: badge }).waitFor();
   return page;
 }
 
@@ -308,6 +348,38 @@ try {
     await noOverflow(page, 'shot 5 options');
     writeComposite('05-options.png', [{ image: await capture(page), x: 0 }]);
     await page.close();
+  }
+  // 6. Upgrade Test: a finished run on the UAT site, with a failure opened and a modified report marked.
+  {
+    const mock = await openMock(context, { badge: PROFILES[1], host: 'uat.northwind.example', query: 'CompanyID=UAT&amp;ScreenId=SO301000' });
+    const panel = await openPanel(context, baseSettings(), { pageContext: UAT_CONTEXT, badge: 'TEST · Northwind UAT', session: structuredClone(UPGRADE_RUN), scriptResult: SITE_MAP });
+    await panel.getByRole('button', { name: 'Upgrade Test', exact: true }).click();
+    await panel.locator('.ut-result', { hasText: 'ZZ301000' }).waitFor();
+    for (const id of ['sales', 'loyalty', 'service']) await panel.locator(`#ut-workspaces input[data-id="${id}"]`).check();
+    await panel.locator('.ut-result', { hasText: 'ZZ301000' }).locator('summary').click();
+    await panel.locator('#ut-run h2').evaluate(element => element.scrollIntoView({ block: 'start' }));
+    await panel.evaluate(() => window.scrollBy(0, -12));
+    await noOverflow(mock, 'shot 6 mock'); await noOverflow(panel, 'shot 6 panel');
+    writeComposite('06-upgrade-test.png', [{ image: await capture(mock), x: 0 }, { image: await capture(panel), x: PAGE }]);
+    await mock.close(); await panel.close();
+  }
+  // 7. Customizations: the inventory of a fictional package, read in the browser.
+  {
+    const mock = await openMock(context, { badge: PROFILES[1], host: 'uat.northwind.example', query: 'CompanyID=UAT&amp;ScreenId=SO301000' });
+    const panel = await openPanel(context, baseSettings(), { pageContext: UAT_CONTEXT, badge: 'TEST · Northwind UAT' });
+    await panel.getByRole('button', { name: 'Customizations', exact: true }).click();
+    await panel.locator('#cz-file').setInputFiles({ name: 'project.xml', mimeType: 'text/xml', buffer: readFileSync(path.join(root, 'test', 'fixtures', 'project.xml')) });
+    await panel.locator('#cz-result:not([hidden])').waitFor();
+    // Close the Classic and Modern UI comparison and open the workflow changes for the sales order screen.
+    await panel.locator('.cz-group[open] > summary').evaluateAll(heads => heads.forEach(head => head.click()));
+    const workflows = panel.locator('.cz-group', { hasText: 'Workflows and automation' });
+    await workflows.locator('summary').first().click();
+    await workflows.locator('details.cz-entry > summary').first().click();
+    await panel.locator('#cz-name').evaluate(element => element.scrollIntoView({ block: 'start' }));
+    await panel.evaluate(() => window.scrollBy(0, -12));
+    await noOverflow(mock, 'shot 7 mock'); await noOverflow(panel, 'shot 7 panel');
+    writeComposite('07-customizations.png', [{ image: await capture(mock), x: 0 }, { image: await capture(panel), x: PAGE }]);
+    await mock.close(); await panel.close();
   }
 } finally {
   await browser.close();

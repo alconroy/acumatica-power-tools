@@ -5,12 +5,12 @@ it('defaults resolver off and saves a custom prompt in local storage', async()=>
   document.body.innerHTML=readFileSync('apps/toolkit/public/options.html','utf8');const set=vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('chrome',{runtime:{getManifest:()=>({version:'1.0.0'})},storage:{local:{get:async()=>({}),set}}});
   vi.resetModules();await import('../../apps/toolkit/src/options');
-  const prompt=document.querySelector<HTMLTextAreaElement>('#prompt')!,experimental=document.querySelector<HTMLInputElement>('#experimental')!;
+  const prompt=document.querySelector<HTMLTextAreaElement>('#prompt')!,experimental=document.querySelector<HTMLInputElement>('#experimental')!,redact=document.querySelector<HTMLInputElement>('#redact-for-ai')!;
   await vi.waitFor(()=>expect(prompt.value).toBe(PROMPT_PRESETS[0].text));
-  expect(experimental.checked).toBe(false);expect(document.querySelector('#new-tab')).toBeNull();
+  expect(experimental.checked).toBe(false);expect(redact.checked).toBe(true);expect(document.querySelector('#new-tab')).toBeNull();
   prompt.value='Custom {screenId} {unknown}';prompt.dispatchEvent(new Event('input'));expect(document.querySelector<HTMLSelectElement>('#preset')!.value).toBe('custom');
   experimental.checked=true;document.querySelector('form')!.dispatchEvent(new Event('submit',{cancelable:true}));
-  await vi.waitFor(()=>expect(set).toHaveBeenCalledWith({aiPrompt:'Custom {screenId} {unknown}',experimentalClassicResolver:true}));
+  await vi.waitFor(()=>expect(set).toHaveBeenCalledWith({aiPrompt:'Custom {screenId} {unknown}',experimentalClassicResolver:true,redactForAi:true}));
   expect(document.querySelector('#version')!.textContent).toBe('1.0.0');vi.unstubAllGlobals();
 });
 

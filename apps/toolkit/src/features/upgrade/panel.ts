@@ -1,9 +1,11 @@
 import { classifyEnvironment, environmentLabel } from '../../../../../packages/core/src/environments';
 import { testSiteRoot } from '../../../../../packages/core/src/links';
+import { redactForAi } from '../../../../../packages/core/src/redact';
+import { SITE_MAP_SCREEN_ID } from '../../../../../packages/core/src/screens';
 import type { EnvironmentProfile } from '../../../../../packages/core/src/types';
 import {
-  STATUSES, UNASSIGNED_ID, countByKind, countByPrefix, countByStatus, formatFailures, formatRunSummary, isModifiedReport, minimumRunSeconds, normalizeSiteMap, parsePrefixes, reportLabel, selectScreens, toCsv,
-  type ScreenKind, type SelectedScreen, type SiteMap, type TestResult, type TestStatus
+  STATUSES, UNASSIGNED_ID, countByKind, countByPrefix, countByStatus, diffRuns, formatDiffSummary, formatFailures, formatRunSummary, isModifiedReport, minimumRunSeconds, normalizeSiteMap, parsePrefixes, parseUpgradeCsv, reportLabel, selectScreens, toCsv,
+  type BaselineEntry, type RunDiff, type ScreenKind, type SelectedScreen, type SiteMap, type TestResult, type TestStatus
 } from '../../../../../packages/core/src/upgrade-test';
 import { UPGRADE_FAILURE_PROMPT, fillPrompt } from '../../prompts';
 import type { PanelFeature, PanelServices } from '../../services';
@@ -22,8 +24,8 @@ export type Runner = Pick<UpgradeTestRunner, 'start' | 'stop' | 'remaining'>;
 export interface UpgradeDeps { createRunner(callbacks: RunnerCallbacks): Runner }
 
 const STATUS_CLASS: Record<TestStatus, string> = { PASS: 'ut-pass', WARN: 'ut-warn', FAIL: 'ut-fail', 'NOT AVAILABLE': 'ut-na' };
-type ResultFilter = 'ALL' | TestStatus | 'MODIFIED';
-const FILTERS: readonly [ResultFilter, string][] = [['ALL', 'All'], ['FAIL', 'Fail'], ['WARN', 'Warn'], ['NOT AVAILABLE', 'Not available'], ['MODIFIED', 'Modified reports']];
+type ResultFilter = 'ALL' | TestStatus | 'MODIFIED' | 'REGRESSION';
+const FILTERS: readonly [ResultFilter, string][] = [['ALL', 'All'], ['FAIL', 'Fail'], ['WARN', 'Warn'], ['NOT AVAILABLE', 'Not available'], ['MODIFIED', 'Modified reports'], ['REGRESSION', 'Regressions']];
 
 export function formatDuration(seconds: number): string {
   const minutes = Math.max(1, Math.ceil(seconds / 60));
@@ -40,10 +42,14 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
   const reportRow = find('ut-reports-row'), reportBox = find<HTMLInputElement>('ut-reports'), reportCount = find('ut-reports-count');
   const startButton = find<HTMLButtonElement>('ut-start'), stopButton = find<HTMLButtonElement>('ut-stop'), resumeButton = find<HTMLButtonElement>('ut-resume');
   const status = find('ut-status'), traceLine = find('ut-trace'), runSection = find('ut-run');
-  const progress = find<HTMLProgressElement>('ut-progress'), countLine = find('ut-count'), totals = find('ut-totals'), filters = find('ut-filters'), resultList = find('ut-results');
-  const exportButton = find<HTMLButtonElement>('ut-export'), copyButton = find<HTMLButtonElement>('ut-copy'), copyAiButton = find<HTMLButtonElement>('ut-copy-ai'), clearButton = find<HTMLButtonElement>('ut-clear');
+  const progress = find<HTMLProgressElement>('ut-progress'), countLine = find('ut-count'), totals = find('ut-totals'), baselineLine = find('ut-baseline'), filters = find('ut-filters'), resultList = find('ut-results');
+  const exportButton = find<HTMLButtonElement>('ut-export'), compareButton = find<HTMLButtonElement>('ut-compare'), compareClearButton = find<HTMLButtonElement>('ut-compare-clear'), compareInput = find<HTMLInputElement>('ut-compare-file');
+  const copyButton = find<HTMLButtonElement>('ut-copy'), copyAiButton = find<HTMLButtonElement>('ut-copy-ai'), clearButton = find<HTMLButtonElement>('ut-clear');
+  const redactToggle = container.querySelector<HTMLInputElement>('#ut-redact');
 
   let map: SiteMap | null = null, mapRoot = '', mapPageUrl = '', mapSource: 'page' | 'site' = 'page', selected = new Set<string>(), loadToken = 0;
+  let pendingHandoff: { ids: string[]; label: string } | null = null;
+  let baseline: BaselineEntry[] | null = null, baselineName = '', currentDiff: RunDiff | null = null, redactEnabled = true;
   let state: RunState = 'idle', results: TestResult[] = [], remaining: SelectedScreen[] = [], total = 0, runRoot = '', startedAt = '', trace: TraceStatus | null = null, runEnvironment = '';
   let runner: Runner | null = null, resultFilter: ResultFilter = 'ALL', profiles: EnvironmentProfile[] = [];
   let sessionStart = 0, sessionDone = 0, saveFailed = false;
@@ -75,7 +81,14 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
         map = null; mapRoot = '';
         showSite(raw?.error ? `The site map could not be loaded: ${raw.error}.` : fromSite ? 'The site returned no site map.' : 'No site map on this page.', !fromSite);
       } else {
-        map = found; mapRoot = root; mapPageUrl = pageUrl; mapSource = fromSite ? 'site' : 'page'; selected = new Set(); filterBox.value = ''; prefixBox.value = ''; inquiryBox.checked = reportBox.checked = false;
+        map = found; mapRoot = root; mapPageUrl = pageUrl; mapSource = fromSite ? 'site' : 'page'; selected = new Set(); filterBox.value = ''; inquiryBox.checked = reportBox.checked = false;
+        if (pendingHandoff) {
+          prefixBox.value = pendingHandoff.ids.join(', ');
+          showStatus(`Loaded ${plural(pendingHandoff.ids.length, 'Screen ID')} from ${pendingHandoff.label}.`);
+          pendingHandoff = null;
+        } else {
+          prefixBox.value = '';
+        }
       }
       render();
     });
@@ -111,9 +124,15 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
   function kinds(): ScreenKind[] { return [...(inquiryBox.checked ? ['inquiry' as const] : []), ...(reportBox.checked ? ['report' as const] : [])]; }
   function renderSummary() {
     const screens = selection(), { prefixes, ignored } = parsePrefixes(prefixBox.value);
-    // Under the prefix box: how many screens each prefix finds anywhere in the site map.
+    // Under the prefix box: how many screens each prefix finds in the site map, or direct when a full ID is absent from it.
     const counts = map ? countByPrefix(map.workspaces, prefixes) : {};
-    prefixNote.textContent = [prefixes.map(prefix => `${prefix} ${counts[prefix] ?? 0}`).join(' · '), ignored.length ? `Ignored: ${ignored.join(', ')} (use letters and digits only)` : ''].filter(Boolean).join(' · ');
+    prefixNote.textContent = [
+      prefixes.map(prefix => {
+        const count = counts[prefix] ?? 0;
+        return !count && SITE_MAP_SCREEN_ID.test(prefix) ? `${prefix} direct (not in site map)` : `${prefix} ${count}`;
+      }).join(' · '),
+      ignored.length ? `Ignored: ${ignored.join(', ')} (use letters and digits only)` : ''
+    ].filter(Boolean).join(' · ');
     prefixNote.className = ignored.length ? 'error' : 'empty';
     const parts = [selected.size ? plural(selected.size, 'workspace') : '', inquiryBox.checked ? 'generic inquiries' : '', reportBox.checked ? 'reports' : '', prefixes.length ? `${prefixes.length === 1 ? 'prefix' : 'prefixes'} ${prefixes.join(', ')}` : ''].filter(Boolean);
     summary.textContent = !parts.length ? 'Tick the workspaces to test, or enter a Screen ID prefix.' : `${parts.join(' · ')} · ${plural(screens.length, 'screen')} · at least ${formatDuration(minimumRunSeconds(screens.length))}`;
@@ -134,6 +153,10 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
       results.push(result); sessionDone++;
       remaining = runner?.remaining ?? remaining;
       store(); renderProgress();
+      if (baseline) {
+        currentDiff = diffRuns(results, baseline);
+        renderBaseline(); renderFilters();
+      }
       if (shown(result)) resultList.append(resultRow(result));
       if (isModifiedReport(result)) renderFilters();
     },
@@ -162,7 +185,10 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
     }).catch(error => { state = state === 'running' ? 'stopped' : state; showStatus(error instanceof Error ? error.message : String(error), true); render(); });
   }
 
-  const shown = (result: TestResult) => resultFilter === 'ALL' || (resultFilter === 'MODIFIED' ? isModifiedReport(result) : result.status === resultFilter);
+  const shown = (result: TestResult) => resultFilter === 'ALL'
+    || (resultFilter === 'MODIFIED' ? isModifiedReport(result)
+      : resultFilter === 'REGRESSION' ? currentDiff?.byId.get(result.id)?.kind === 'regression'
+        : result.status === resultFilter);
   function resultRow(result: TestResult): HTMLElement {
     const row = document.createElement('details'); row.className = `ut-result ${STATUS_CLASS[result.status]}`; row.dataset.id = result.id;
     const head = document.createElement('summary');
@@ -170,23 +196,38 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
     const id = document.createElement('span'); id.className = 'ut-id'; id.textContent = result.id;
     const title = document.createElement('span'); title.className = 'ut-title'; title.textContent = result.title;
     head.append(badge, id, title);
+    const diff = currentDiff?.byId.get(result.id);
+    if (diff && diff.label) {
+      const diffTag = document.createElement('span'); diffTag.className = `ut-diff ut-diff-${diff.kind}`; diffTag.textContent = diff.label;
+      head.append(diffTag);
+    }
     if (isModifiedReport(result)) { const tag = document.createElement('span'); tag.className = 'ut-modified'; tag.textContent = `Modified · v${result.report!.active!.version}`; head.append(tag); }
     if (result.note) { const note = document.createElement('span'); note.className = 'ut-note'; note.textContent = result.note; head.append(note); }
     const body = document.createElement('pre'); body.textContent = [result.workspaces.join('; '), result.report ? reportLabel(result.report) : '', result.details || result.note || 'No further details.'].filter(Boolean).join('\n\n');
     row.append(head, body);
     return row;
   }
+  function renderBaseline() {
+    currentDiff = baseline ? diffRuns(results, baseline) : null;
+    baselineLine.hidden = !currentDiff;
+    compareClearButton.hidden = !baseline;
+    if (currentDiff) baselineLine.textContent = formatDiffSummary(baselineName, currentDiff);
+  }
   function renderResults() {
+    renderBaseline();
     renderFilters();
     resultList.replaceChildren(...results.filter(shown).map(resultRow));
   }
-  /** The Modified reports filter and count appear once a run has found one. */
+  /** The Modified reports and Regressions filters appear once matching items exist. */
   function renderFilters() {
     const modified = results.filter(isModifiedReport).length;
+    const regressions = currentDiff?.regressions ?? 0;
     if (!modified && resultFilter === 'MODIFIED') resultFilter = 'ALL';
+    if (!regressions && resultFilter === 'REGRESSION') resultFilter = 'ALL';
     for (const button of filters.querySelectorAll<HTMLButtonElement>('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.filter === resultFilter));
       if (button.dataset.filter === 'MODIFIED') { button.hidden = !modified; button.textContent = `Modified reports ${modified}`; }
+      if (button.dataset.filter === 'REGRESSION') { button.hidden = !regressions; button.textContent = `Regressions ${regressions}`; }
     }
   }
   function renderProgress() {
@@ -196,7 +237,7 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
     countLine.textContent = `${host(runRoot)} · ${results.length} / ${total}${eta}`;
     const counts = countByStatus(results);
     totals.replaceChildren(...STATUSES.map(name => { const item = document.createElement('span'); item.className = `ut-total ${STATUS_CLASS[name]}`; item.textContent = `${name} ${counts[name]}`; return item; }));
-    exportButton.disabled = !results.length; copyButton.disabled = copyAiButton.disabled = !counts.FAIL; clearButton.disabled = state === 'running';
+    exportButton.disabled = compareButton.disabled = !results.length; copyButton.disabled = copyAiButton.disabled = !counts.FAIL; clearButton.disabled = state === 'running';
   }
   function renderTrace() {
     traceLine.hidden = !trace;
@@ -255,6 +296,24 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
     container.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   });
+  compareButton.addEventListener('click', () => compareInput.click());
+  compareInput.addEventListener('change', () => {
+    const file = compareInput.files?.[0];
+    compareInput.value = '';
+    if (!file) return;
+    void file.text().then(text => {
+      const parsed = parseUpgradeCsv(text);
+      if (!parsed) { showStatus('That file is not an Upgrade Test CSV.', true); return; }
+      baseline = parsed; baselineName = file.name;
+      showStatus('');
+      renderResults();
+    }).catch(() => showStatus('The baseline CSV could not be read.', true));
+  });
+  compareClearButton.addEventListener('click', () => {
+    baseline = null; baselineName = ''; currentDiff = null;
+    if (resultFilter === 'REGRESSION') resultFilter = 'ALL';
+    renderResults();
+  });
   /** Writes to the clipboard and gives the button the same Copied feedback as the other Copy buttons; a failed write shows an error, never Copied. */
   async function copy(button: HTMLButtonElement, label: string, text: string) {
     try {
@@ -267,20 +326,34 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
   // Each failed screen in full: ID, title, workspaces, message and the details shown when its row is opened.
   copyButton.addEventListener('click', () => void copy(copyButton, 'Copy failures', formatFailures(results)));
   // The same failures under a prompt that asks for a diagnosis. Nothing is sent anywhere: it only fills the clipboard.
-  copyAiButton.addEventListener('click', () => void copy(copyAiButton, 'Copy for AI',
-    [fillPrompt(UPGRADE_FAILURE_PROMPT, { environment: runEnvironment || 'UNCLASSIFIED' }), formatRunSummary(results, total), formatFailures(results)].join('\n\n')));
+  copyAiButton.addEventListener('click', () => {
+    const prompt = fillPrompt(UPGRADE_FAILURE_PROMPT, { environment: runEnvironment || 'UNCLASSIFIED' });
+    const summaryLine = formatRunSummary(results, total);
+    const rawFailures = formatFailures(results);
+    const body = redactEnabled ? redactForAi(rawFailures) : { text: rawFailures, note: '' };
+    const blocks = [prompt, ...(body.note ? [body.note] : []), summaryLine, body.text];
+    void copy(copyAiButton, 'Copy for AI', blocks.join('\n\n'));
+  });
   clearButton.addEventListener('click', () => {
     if (state === 'running') return;
-    results = []; remaining = []; total = 0; trace = null; state = 'idle'; runRoot = ''; runEnvironment = ''; resultFilter = 'ALL'; showStatus('');
+    results = []; remaining = []; total = 0; trace = null; state = 'idle'; runRoot = ''; runEnvironment = ''; resultFilter = 'ALL'; baseline = null; baselineName = ''; currentDiff = null; showStatus('');
     if (session) void Promise.resolve(session.remove(RUN_KEY)).catch(() => undefined);
     render();
   });
   // Closing the panel ends the run; close the test tab with it rather than leaving it behind.
   globalThis.addEventListener?.('pagehide', () => runner?.stop());
 
-  const loadProfiles = () => void chrome.storage.local.get('environmentProfiles').then(saved => { profiles = (saved.environmentProfiles || []) as EnvironmentProfile[]; }).catch(() => undefined);
-  loadProfiles();
-  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.environmentProfiles) loadProfiles(); });
+  const loadLocalSettings = () => void chrome.storage.local.get(['environmentProfiles', 'redactForAi']).then(saved => {
+    profiles = (saved.environmentProfiles || []) as EnvironmentProfile[];
+    redactEnabled = saved.redactForAi !== false;
+    if (redactToggle) redactToggle.checked = redactEnabled;
+  }).catch(() => undefined);
+  redactToggle?.addEventListener('change', () => {
+    redactEnabled = redactToggle.checked;
+    void chrome.storage.local.set({ redactForAi: redactEnabled }).catch(() => undefined);
+  });
+  loadLocalSettings();
+  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (changes.environmentProfiles || changes.redactForAi)) loadLocalSettings(); });
 
   if (!session) showStatus('Results are kept only while this panel is open.');
   else void Promise.resolve(session.get(RUN_KEY)).then(saved => {
@@ -294,7 +367,22 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
     render();
   }).catch(() => undefined);
 
+  function loadScreenSelection(screenIds: string[], sourceLabel: string) {
+    if (!screenIds.length) return;
+    if (state === 'running') { showStatus('Stop the current run before loading screens from Customizations.', true); return; }
+    selected = new Set(); inquiryBox.checked = reportBox.checked = false;
+    prefixBox.value = screenIds.join(', ');
+    if (map) {
+      pendingHandoff = null;
+      renderWorkspaces(); renderSummary();
+      showStatus(`Loaded ${plural(screenIds.length, 'Screen ID')} from ${sourceLabel}.`);
+    } else {
+      pendingHandoff = { ids: screenIds, label: sourceLabel };
+      showStatus(`Queued ${plural(screenIds.length, 'Screen ID')} from ${sourceLabel}. Open an Acumatica page to match them against the site map.`);
+    }
+  }
+
   render();
   if (!map) showSite('Open an Acumatica page first.');
-  return { id: 'upgrade', title: 'Upgrade Test', mount() {}, onPageContext: refresh, onShown: refresh, onTabChanged() { /* switching tabs is not navigation: the list and any run stay */ } };
+  return { id: 'upgrade', title: 'Upgrade Test', mount() {}, onPageContext: refresh, onShown: refresh, loadScreenSelection, onTabChanged() { /* switching tabs is not navigation: the list and any run stay */ } };
 }

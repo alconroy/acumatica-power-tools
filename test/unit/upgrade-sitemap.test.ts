@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../fixtures/sitemap.json';
 import { fetchTelemetry, frameHref, readReportVersions, readSiteMap } from '../../apps/toolkit/src/features/upgrade/page-functions';
-import { UNASSIGNED_ID, countByKind, countByPrefix, normalizeSiteMap, parsePrefixes, selectScreens } from '../../packages/core/src/upgrade-test';
+import { DIRECT_WORKSPACE, UNASSIGNED_ID, countByKind, countByPrefix, normalizeSiteMap, parsePrefixes, selectScreens } from '../../packages/core/src/upgrade-test';
 import { SCREEN_ID, SITE_MAP_SCREEN_ID } from '../../packages/core/src/screens';
 
 afterEach(() => { vi.unstubAllGlobals(); delete (window as any).__siteMap; });
@@ -138,9 +138,16 @@ describe('normalising and selecting', () => {
     expect(both.map(screen => screen.screenId)).toEqual(['SO301000', 'SO302000', 'FS3001PL', 'ABCDEFGH', 'GL401000']);
     expect(both.find(screen => screen.screenId === 'SO301000')!.workspaces).toEqual(['Favorites', 'Sales Orders']);
     expect(both.find(screen => screen.screenId === 'SO302000')!.workspaces).toEqual(['Sales Orders', 'Field Services']);
-    // A full Screen ID picks that one screen; a prefix that matches nothing picks nothing.
+    // A full Screen ID picks that one screen; a short prefix that matches nothing picks nothing.
     expect(selectScreens(map.workspaces, [], ['FS3001PL']).map(screen => screen.screenId)).toEqual(['FS3001PL']);
     expect(selectScreens(map.workspaces, [], ['ZZ'])).toEqual([]);
+    // A full eight-character Screen ID not in the visible site map (e.g. a hidden screen or
+    // Customizations handoff) is still selected directly; a matched screen is not duplicated.
+    expect(selectScreens(map.workspaces, [], ['BC201010'])).toEqual([{ screenId: 'BC201010', title: '', workspaces: [DIRECT_WORKSPACE] }]);
+    expect(selectScreens(map.workspaces, [], ['SO301000', 'BC201010']).map(screen => `${screen.screenId}:${screen.workspaces.join('+')}`)).toEqual([
+      'SO301000:Favorites+Sales Orders',
+      `BC201010:${DIRECT_WORKSPACE}`
+    ]);
   });
 });
 

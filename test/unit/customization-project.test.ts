@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { COVERAGE_HINT, ENTRY_LIMIT, NAME_LIMIT, NO_NAME, compiledFiles, compiledWarning, inventoryFromProject, inventoryMarkdown, inventorySummary, otherItemsText } from '../../packages/core/src/customization-project';
+import { COMBINED_COVERAGE_HINT, CONFLICTS_HINT, COVERAGE_HINT, ENTRY_LIMIT, NAME_LIMIT, NO_NAME, analyzePackages, compiledFiles, compiledWarning, inventoryFromProject, inventoryMarkdown, inventorySummary, multiInventoryMarkdown, otherItemsText, touchedScreenIds } from '../../packages/core/src/customization-project';
 
 const xml = readFileSync('test/fixtures/project.xml', 'utf8');
 const parse = (text: string) => new DOMParser().parseFromString(text, 'application/xml');
@@ -10,8 +10,8 @@ const group = (id: string, inventory = fixture()) => inventory.groups.find(item 
 it('reads the package details and lists the groups in a fixed order', () => {
   const inventory = fixture();
   expect(inventory).toMatchObject({ productVersion: '26.100', description: 'Fictional loyalty add-on', level: '200', isv: true });
-  expect(inventory.groups.map(item => item.id)).toEqual(['pages', 'modern', 'automation', 'code', 'dacs', 'tables', 'sql', 'mobile', 'sitemap', 'reports', 'wiki', 'files']);
-  expect(inventorySummary(inventory)).toBe('4 Classic pages · 5 Modern UI screens · 3 workflow items · 2 code items · 1 data access class · 2 table changes · 4 database scripts · 4 mobile app screens · 4 site map entries · 1 report · 2 wiki articles · 4 files');
+  expect(inventory.groups.map(item => item.id)).toEqual(['pages', 'modern', 'automation', 'code', 'dacs', 'tables', 'sql', 'mobile', 'sitemap', 'inquiries', 'dashboards', 'rights', 'reports', 'wiki', 'files']);
+  expect(inventorySummary(inventory)).toBe('4 Classic pages · 5 Modern UI screens · 3 workflow items · 2 code items · 1 data access class · 2 table changes · 4 database scripts · 4 mobile app screens · 4 site map entries · 2 generic inquiries · 1 dashboard · 1 access rights entry · 1 report · 2 wiki articles · 4 files');
 });
 
 it('names every item from its own attribute', () => {
@@ -165,19 +165,25 @@ it('lists site map rows with their Screen ID and the workspaces on one line', ()
   expect(group('sitemap').entries.map(entry => entry.name)).toEqual(['Loyalty Tiers (ZZ301000)', 'Loyalty History (ZZ401000)', 'External Loyalty Portal', 'Workspaces: Loyalty']);
 });
 
+it('lists generic inquiries, dashboards and access rights by name only', () => {
+  expect(group('inquiries').entries).toEqual([{ name: 'ZZ-LoyaltyOrders (ZZGI0001)' }, { name: 'ZZ-LoyaltyPoints' }]);
+  expect(group('dashboards').entries).toEqual([{ name: 'Loyalty Overview (ZZ0001DB)' }]);
+  expect(group('rights').entries).toEqual([{ name: 'Loyalty Tiers (ZZ301000)', note: 'GrantAll' }]);
+});
+
 it('lists an unknown item under its own element name and leaves Info out', () => {
   const inventory = fixture();
-  expect(inventory.other).toEqual([{ element: 'GenericInquiryScreen', count: 2 }, { element: 'Dashboard', count: 1 }]);
-  expect(otherItemsText(inventory)).toBe('GenericInquiryScreen × 2, Dashboard × 1');
+  expect(inventory.other).toEqual([{ element: 'BpEvent', count: 1 }, { element: 'SharedFilter', count: 1 }]);
+  expect(otherItemsText(inventory)).toBe('BpEvent × 1, SharedFilter × 1');
 });
 
 it('accounts for every root item', () => {
   const doc = parse(xml), inventory = inventoryFromProject(doc)!;
   const names = Array.from(doc.documentElement.children).map(item => item.nodeName);
-  const mapped = { Page: 'pages', Graph: 'code', DAC: 'dacs', Sql: 'sql', File: 'files', Report: 'reports' } as Record<string, string>;
+  const mapped = { Page: 'pages', Graph: 'code', DAC: 'dacs', Sql: 'sql', File: 'files', Report: 'reports', GenericInquiryScreen: 'inquiries', Dashboard: 'dashboards', ScreenWithRights: 'rights' } as Record<string, string>;
   // Items that are one entry each: the group's count equals the number of items in the file.
   for (const [element, id] of Object.entries(mapped)) expect(group(id, inventory).count).toBe(names.filter(name => name === element).length);
-  const known = new Set([...Object.keys(mapped), 'Info', 'Automation', 'Table', 'MobileSiteMap', 'PerTenantFile', 'SiteMapNode', 'WikiArticle']);
+  const known = new Set([...Object.keys(mapped), 'Info', 'Automation', 'Table', 'MobileSiteMap', 'PerTenantFile', 'SiteMapNode', 'WikiArticle', 'DashboardV2']);
   expect(inventory.other.reduce((sum, item) => sum + item.count, 0)).toBe(names.filter(name => !known.has(name)).length);
 });
 
@@ -194,7 +200,8 @@ it('writes the same names as Markdown', () => {
   expect(markdown.startsWith('# Fictional[26.100][1.0].zip\n\nBuilt for Acumatica 26.100\nFictional loyalty add-on\nMarked as an ISV solution\n')).toBe(true);
   expect(markdown).toContain('\n## Data access classes (1)\n\n- PX.Objects.SO.SOOrder\n  - UsrLoyaltyPoints (int)\n');
   expect(markdown).toContain('- Bin\\Fictional.Loyalty.dll — compiled code, contents not listed\n');
-  expect(markdown).toContain('\nAlso contains: GenericInquiryScreen × 2, Dashboard × 1\n');
+  expect(markdown).toContain('\n## Generic inquiries (2)\n\n- ZZ-LoyaltyOrders (ZZGI0001)\n- ZZ-LoyaltyPoints\n');
+  expect(markdown).toContain('\nAlso contains: BpEvent × 1, SharedFilter × 1\n');
 });
 
 it('uses a placeholder for a missing name and never guesses one', () => {
@@ -222,4 +229,57 @@ it('returns an empty inventory for an empty project and null for anything that i
   expect(inventoryMarkdown('Empty.zip', empty)).toBe('# Empty.zip\n\nBuilt for Acumatica 26.100\nThis project has no items.\n');
   expect(inventoryFromProject(parse('<Project><Page path="x" /></Project>'))).toBeNull();
   expect(inventoryFromProject(parse('this is not xml'))).toBeNull();
+});
+
+it('extracts distinct 8-character Screen IDs touched by one or more packages', () => {
+  expect(touchedScreenIds([fixture()])).toEqual(['AR301000', 'SO301000', 'ZZ0001DB', 'ZZ301000', 'ZZ401000', 'ZZGI0001', 'ZZLY5010', 'ZZLY6010']);
+});
+
+it('detects conflicts across packages in publish order and resolves split Classic/Modern coverage', () => {
+  const pkgB = inventoryFromProject(parse(
+    '<Customization level="200" product-version="26.100">' +
+    '<Page path="~/pages/so/so301000.aspx" />' +
+    '<PerTenantFile AppRelativePath="screens/AR/AR301000/extensions/AR301000_ext.html" ScreenId="AR301000" />' +
+    '<Graph ClassName="SOOrderEntry" FileType="ExistingGraph" />' +
+    '<DAC type="PX.Objects.SO.SOOrder"><Field FieldName="UsrLoyaltyTier" TypeName="string" /><Field FieldName="UsrOther" TypeName="bool" /></DAC>' +
+    '<File AppRelativePath="Bin\\Shared.Helper.dll" />' +
+    '</Customization>'
+  ))!;
+  const pkgA = inventoryFromProject(parse(
+    '<Customization level="100" product-version="26.100">' +
+    '<Page path="~/pages/so/so301000.aspx" />' +
+    '<Page path="~/pages/ar/ar301000.aspx" />' +
+    '<Graph ClassName="SOOrderEntry" FileType="ExistingGraph" />' +
+    '<DAC type="PX.Objects.SO.SOOrder"><Field FieldName="UsrLoyaltyTier" TypeName="string" /></DAC>' +
+    '<File AppRelativePath="Bin\\Shared.Helper.dll" />' +
+    '</Customization>'
+  ))!;
+
+  // Input intentionally out of publish order: pkgB (200) before pkgA (100)
+  const analysis = analyzePackages([{ fileName: 'HighLevel.zip', inventory: pkgB }, { fileName: 'Base.zip', inventory: pkgA }]);
+  expect(analysis.packages.map(p => p.fileName)).toEqual(['Base.zip', 'HighLevel.zip']);
+  expect(analysis.conflicts.hint).toBe(CONFLICTS_HINT);
+  expect(analysis.conflicts.count).toBe(4);
+  const byName = Object.fromEntries(analysis.conflicts.entries.map(e => [e.name, e]));
+  expect(byName['Classic page: ~/pages/so/so301000.aspx'].children).toEqual(['Base.zip (level 100)', 'HighLevel.zip (level 200)']);
+  expect(byName['Code item: SOOrderEntry'].children).toEqual(['Base.zip (level 100)', 'HighLevel.zip (level 200)']);
+  expect(byName['Data access class: PX.Objects.SO.SOOrder'].children).toEqual(['Base.zip (level 100)', 'HighLevel.zip (level 200)', 'Overlapping members: UsrLoyaltyTier']);
+  expect(byName['Compiled code (.dll): Bin\\Shared.Helper.dll'].children).toEqual(['Base.zip (level 100)', 'HighLevel.zip (level 200)']);
+
+  // AR301000 is Classic in Base.zip and Modern in HighLevel.zip -> resolved as In both (split across packages)!
+  expect(analysis.coverage!.hint).toBe(COMBINED_COVERAGE_HINT);
+  expect(analysis.coverage!.entries).toEqual([
+    { name: 'Classic only', note: '1 page', children: ['~/pages/so/so301000.aspx'] },
+    { name: 'Modern UI only', note: 'none' },
+    { name: 'In both', note: '1 screen', children: ['AR301000 (split across packages)'] }
+  ]);
+  expect(analysis.compiled).toEqual([
+    { fileName: 'Base.zip', files: ['Bin\\Shared.Helper.dll'] },
+    { fileName: 'HighLevel.zip', files: ['Bin\\Shared.Helper.dll'] }
+  ]);
+
+  const md = multiInventoryMarkdown(analysis);
+  expect(md).toContain('# Customization package comparison (2 packages)');
+  expect(md).toContain('## Conflicts across packages (4)');
+  expect(md).toContain('AR301000 (split across packages)');
 });

@@ -166,10 +166,47 @@
         </data-set>
     </WikiArticle>
     <GenericInquiryScreen>
-        <data-set>SECRET-INQUIRY-DEFINITION</data-set>
+        <data-set>
+            <data>
+                <GIDesign>
+                    <row Name="ZZ-LoyaltyOrders" FilterColCount="3">SECRET-INQUIRY-DEFINITION</row>
+                </GIDesign>
+                <SiteMap>
+                    <row ScreenID="ZZGI0001" Title="Loyalty Orders" />
+                </SiteMap>
+            </data>
+        </data-set>
     </GenericInquiryScreen>
     <GenericInquiryScreen>
-        <data-set>SECRET-INQUIRY-DEFINITION</data-set>
+        <data-set>
+            <data>
+                <GIDesign>
+                    <row Name="ZZ-LoyaltyPoints">SECRET-INQUIRY-DEFINITION</row>
+                </GIDesign>
+            </data>
+        </data-set>
     </GenericInquiryScreen>
-    <Dashboard>SECRET-DASHBOARD-DEFINITION</Dashboard>
+    <Dashboard>
+        <data-set>
+            <data>
+                <Dashboard>
+                    <row Name="Loyalty Overview" ScreenID="ZZ0001DB">SECRET-DASHBOARD-DEFINITION</row>
+                </Dashboard>
+            </data>
+        </data-set>
+    </Dashboard>
+    <ScreenWithRights MergeRule="GrantAll">
+        <data-set>
+            <data>
+                <SiteMap>
+                    <row ScreenID="ZZ301000" Title="Loyalty Tiers" />
+                </SiteMap>
+                <RolesInGraph>
+                    <row Rolename="SECRET-ROLE-DATA" ScreenID="ZZ301000" Accessrights="4" />
+                </RolesInGraph>
+            </data>
+        </data-set>
+    </ScreenWithRights>
+    <BpEvent>SECRET-EVENT-DEFINITION</BpEvent>
+    <SharedFilter>SECRET-FILTER-DEFINITION</SharedFilter>
 </Customization>

@@ -340,3 +340,76 @@ it('offers All reports, tags modified reports in the results and filters to them
   expect(modifiedFilter().hidden).toBe(true);
   expect(panel.container.querySelector('#ut-filters [data-filter="ALL"]')!.getAttribute('aria-pressed')).toBe('true');
 });
+
+it('loads Screen IDs handed off from Customizations immediately, queues them before site map load, and refuses during a run', async () => {
+  // Already loaded: clears ticked workspaces and filters to the handed-off Screen IDs.
+  const panel = mount(); await panel.show();
+  panel.tickBox('Field Services');
+  panel.feature.loadScreenSelection!(['SO301000', 'SO302000'], 'Fictional.zip');
+  expect(panel.$<HTMLInputElement>('ut-prefix').value).toBe('SO301000, SO302000');
+  expect(panel.$('ut-summary').textContent).toBe('prefixes SO301000, SO302000 · 2 screens · at least 1 min');
+  expect(panel.$('ut-status').textContent).toBe('Loaded 2 Screen IDs from Fictional.zip.');
+  // Refused while a run is active.
+  panel.$('ut-start').click(); await tick();
+  panel.feature.loadScreenSelection!(['GL401000'], 'Other.zip');
+  expect(panel.$('ut-status').textContent).toBe('Stop the current run before loading screens from Customizations.');
+  expect(panel.$<HTMLInputElement>('ut-prefix').value).toBe('SO301000, SO302000');
+
+  // Queued before the tab is shown: preserved across loadMap() instead of being cleared.
+  const queued = mount();
+  queued.feature.loadScreenSelection!(['SO301000'], 'Fictional.zip');
+  expect(queued.$('ut-status').textContent).toBe('Queued 1 Screen ID from Fictional.zip. Open an Acumatica page to match them against the site map.');
+  await queued.show();
+  expect(queued.$<HTMLInputElement>('ut-prefix').value).toBe('SO301000');
+  expect(queued.$('ut-summary').textContent).toBe('prefix SO301000 · 1 screen · at least 1 min');
+  expect(queued.$('ut-status').textContent).toBe('Loaded 1 Screen ID from Fictional.zip.');
+
+  // Full eight-character Screen ID not listed in the visible site map (e.g. BC201010): enables Start and runs directly.
+  const direct = mount(); await direct.show();
+  direct.feature.loadScreenSelection!(['BC201010'], 'Commerce.zip');
+  expect(direct.$('ut-prefix-note').textContent).toBe('BC201010 direct (not in site map)');
+  expect(direct.$('ut-summary').textContent).toBe('prefix BC201010 · 1 screen · at least 1 min');
+  expect(direct.$<HTMLButtonElement>('ut-start').disabled).toBe(false);
+  direct.$('ut-start').click(); await tick();
+  const [, directScreens] = direct.runners[0].start.mock.calls[0];
+  expect(directScreens).toEqual([{ screenId: 'BC201010', title: '', workspaces: ['Not in site map'] }]);
+});
+
+it('compares results against a baseline CSV, filters to regressions, and clears the baseline', async () => {
+  const panel = mount(); await panel.show();
+  panel.tickBox('Sales Orders'); panel.$('ut-start').click(); await tick();
+  const { callbacks } = panel.runners[0];
+  callbacks.onResult(result('SO301000', 'FAIL', 'SqlException', 'stack'));
+  callbacks.onResult(result('SO302000', 'PASS'));
+  callbacks.onState('done', 'Complete.');
+
+  const input = panel.$<HTMLInputElement>('ut-compare-file');
+  const chooseCsv = async (name: string, text: string) => {
+    Object.defineProperty(input, 'files', { value: [{ name, text: async () => text }], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await tick();
+  };
+
+  // Non-Upgrade-Test CSV is refused cleanly.
+  await chooseCsv('wrong.csv', 'Foo,Bar\n1,2');
+  expect(panel.$('ut-status').textContent).toBe('That file is not an Upgrade Test CSV.');
+  expect(panel.$('ut-baseline').hidden).toBe(true);
+
+  // Valid baseline CSV: SO301000 regressed (PASS -> FAIL), SO302000 fixed (FAIL -> PASS).
+  await chooseCsv('baseline.csv', '"Screen ID","Title","Workspaces","Result","Message","Details"\r\n"SO301000","Sales Orders","Sales","PASS","",""\r\n"SO302000","Shipments","Sales","FAIL","Old",""');
+  expect(panel.$('ut-baseline').hidden).toBe(false);
+  expect(panel.$('ut-baseline').textContent).toBe('Compared with baseline.csv: 1 regression · 1 fixed');
+  const regFilter = panel.container.querySelector<HTMLButtonElement>('#ut-filters [data-filter="REGRESSION"]')!;
+  expect(regFilter.hidden).toBe(false);
+  expect(regFilter.textContent).toBe('Regressions 1');
+  expect(panel.container.querySelector('.ut-result[data-id="SO301000"] .ut-diff')!.textContent).toBe('Regression (was PASS)');
+  expect(panel.container.querySelector('.ut-result[data-id="SO302000"] .ut-diff')!.textContent).toBe('Fixed (was FAIL)');
+
+  regFilter.click();
+  expect([...panel.container.querySelectorAll<HTMLElement>('.ut-result')].map(r => r.dataset.id)).toEqual(['SO301000']);
+
+  panel.$('ut-compare-clear').click();
+  expect(panel.$('ut-baseline').hidden).toBe(true);
+  expect(regFilter.hidden).toBe(true);
+  expect([...panel.container.querySelectorAll<HTMLElement>('.ut-result')].map(r => r.dataset.id)).toEqual(['SO301000', 'SO302000']);
+});

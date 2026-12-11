@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Acumatica Power Tools",
-  "version": "1.1.11",
+  "version": "1.1.15",
   "description": "Inspect fields, label environments and jump to developer screens on any Acumatica site. Local only, no data leaves the browser.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel", "clipboardWrite"],

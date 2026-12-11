@@ -1,6 +1,8 @@
 // Pure logic for the Customizations tab: an inventory of names read from a customization package's
-// project.xml. Only names leave this module. Source, markup, scripts, workflow definitions and report
-// definitions are never read into the result; docs/customizations-spec.md lists what each item carries.
+// project.xml, plus multi-package conflict and cross-package coverage analysis. Only names leave
+// this module. Source, markup, scripts, workflow definitions, inquiry queries, dashboard configs
+// and report definitions are never read into the result.
+import { SITE_MAP_SCREEN_ID } from './screens';
 
 /** The three kinds of name a workflow line can carry, so a reader can be shown them in different colours. */
 export type PartKind = 'action' | 'field' | 'workflow';
@@ -56,6 +58,9 @@ const GROUPS: readonly (readonly [id: string, title: string, one: string, many: 
   ['sql', 'Database scripts', 'database script', 'database scripts'],
   ['mobile', 'Mobile app screens', 'mobile app screen', 'mobile app screens'],
   ['sitemap', 'Site map', 'site map entry', 'site map entries'],
+  ['inquiries', 'Generic inquiries', 'generic inquiry', 'generic inquiries'],
+  ['dashboards', 'Dashboards', 'dashboard', 'dashboards'],
+  ['rights', 'Access rights', 'access rights entry', 'access rights entries'],
   ['reports', 'Reports', 'report', 'reports'],
   ['wiki', 'Wiki articles', 'wiki article', 'wiki articles'],
   ['files', 'Files', 'file', 'files']
@@ -183,6 +188,40 @@ export function inventoryFromProject(doc: Document): ProjectInventory | null {
       for (const row of rows) group('sitemap').add(cut(withType(named(row, 'Title'), row.getAttribute('ScreenID'))));
       if (workspaces.length) group('sitemap').add(cut('Workspaces: ' + [...new Set(workspaces)].join(', ')));
       if (!rows.length && !workspaces.length) group('sitemap').add(NO_NAME);
+    }
+    else if (type === 'GenericInquiryScreen') {
+      const designs = descend(item, ['data-set', 'data', 'GIDesign', 'row']);
+      const siteMapIds = descend(item, ['data-set', 'data', 'SiteMap', 'row']).map(row => row.getAttribute('ScreenID')).filter(Boolean);
+      if (designs.length) {
+        designs.forEach((row, index) => group('inquiries').add(cut(withType(named(row, 'Name'), row.getAttribute('ScreenID') || siteMapIds[index] || (designs.length === 1 ? siteMapIds[0] : null) || null))));
+      } else if (siteMapIds.length) {
+        for (const id of siteMapIds) group('inquiries').add(cut(id!));
+      } else {
+        group('inquiries').add(named(item, 'Name'));
+      }
+    }
+    else if (type === 'Dashboard' || type === 'DashboardV2') {
+      const rows = descend(item, ['data-set', 'data', 'Dashboard', 'row']);
+      const siteMapRows = descend(item, ['data-set', 'data', 'SiteMap', 'row']);
+      if (rows.length) {
+        rows.forEach((row, index) => group('dashboards').add(cut(withType(named(row, 'Name'), row.getAttribute('ScreenID') || siteMapRows[index]?.getAttribute('ScreenID') || (rows.length === 1 ? siteMapRows[0]?.getAttribute('ScreenID') : null) || null))));
+      } else if (siteMapRows.length) {
+        for (const row of siteMapRows) group('dashboards').add(cut(withType(named(row, 'Title'), row.getAttribute('ScreenID'))));
+      } else {
+        group('dashboards').add(named(item, 'Name'));
+      }
+    }
+    else if (type === 'ScreenWithRights') {
+      const siteMapRows = descend(item, ['data-set', 'data', 'SiteMap', 'row']);
+      const roleGraphIds = [...new Set(descend(item, ['data-set', 'data', 'RolesInGraph', 'row']).map(row => row.getAttribute('ScreenID')).filter(Boolean))];
+      const mergeRule = item.getAttribute('MergeRule');
+      if (siteMapRows.length) {
+        for (const row of siteMapRows) group('rights').add(cut(withType(named(row, 'Title'), row.getAttribute('ScreenID'))), [mergeRule]);
+      } else if (roleGraphIds.length) {
+        for (const id of roleGraphIds) group('rights').add(cut(id!), [mergeRule]);
+      } else {
+        group('rights').add(named(item, 'ScreenID'), [mergeRule]);
+      }
     }
     else if (type === 'Report') group('reports').add(named(item, 'Name'));
     else if (type === 'WikiArticle') {
@@ -386,5 +425,259 @@ export function inventoryMarkdown(fileName: string, inventory: ProjectInventory)
     if (group.count > group.entries.length) lines.push(`- and ${group.count - group.entries.length} more`);
   }
   if (inventory.other.length) lines.push('', `Also contains: ${otherItemsText(inventory)}`);
+  return lines.join('\n') + '\n';
+}
+
+// ---------- touched Screen IDs (for Upgrade Test handoff) ----------
+
+const TRAILING_SCREEN_ID = /\(([A-Za-z0-9]{8})\)$/;
+
+/**
+ * Distinct 8-character Screen IDs touched by one or more inventories, upper-cased and sorted.
+ * Uses SITE_MAP_SCREEN_ID (the approved exception for Upgrade Test screen selection) and never
+ * guesses an ID from an entry that does not carry one.
+ */
+export function touchedScreenIds(inventories: readonly ProjectInventory[]): string[] {
+  const ids = new Set<string>();
+  const add = (candidate: string | null | undefined) => {
+    const id = (candidate || '').trim().toUpperCase();
+    if (SITE_MAP_SCREEN_ID.test(id)) ids.add(id);
+  };
+  const addBracketed = (text: string) => {
+    if (SITE_MAP_SCREEN_ID.test(text.trim())) { add(text); return; }
+    const match = TRAILING_SCREEN_ID.exec(text);
+    if (match) add(match[1]);
+  };
+  for (const inventory of inventories) {
+    for (const group of inventory.groups) {
+      for (const entry of group.entries) {
+        if (group.id === 'pages' && /\.aspx$/i.test(entry.name)) add(pageName(entry.name));
+        else if (group.id === 'files' && /^pages[\\/].*\.aspx$/i.test(entry.name)) add(pageName(entry.name));
+        else if (group.id === 'modern' || group.id === 'automation') add(entry.name);
+        else if (group.id === 'sitemap' || group.id === 'inquiries' || group.id === 'dashboards' || group.id === 'rights') addBracketed(entry.name);
+      }
+    }
+  }
+  return [...ids].sort();
+}
+
+// ---------- multi-package conflict & cross-package coverage ----------
+
+export interface NamedPackage { fileName: string; inventory: ProjectInventory }
+export interface PackageConflict {
+  category: string;
+  target: string;
+  packages: { fileName: string; level: string }[];
+  overlap?: string[];
+}
+export interface MultiPackageAnalysis {
+  /** Packages sorted in Acumatica publish order (ascending numeric level, then load order). */
+  packages: NamedPackage[];
+  conflicts: InventoryGroup;
+  conflictList: PackageConflict[];
+  coverage: InventoryGroup | null;
+  compiled: { fileName: string; files: string[] }[];
+}
+
+export const CONFLICTS_HINT = 'Items touched by more than one loaded package, listed in publish order (lower level publishes first; higher level wins).';
+export const COMBINED_COVERAGE_HINT = 'Matched by name across all loaded packages: a Classic page in one package is matched if another loaded package provides its Modern UI screen.';
+
+function levelRank(level: string): number {
+  const trimmed = level.trim();
+  if (!/^-?\d+$/.test(trimmed)) return Number.POSITIVE_INFINITY;
+  return Number.parseInt(trimmed, 10);
+}
+
+const packageTag = (pkg: { fileName: string; level: string }) => pkg.level ? `${pkg.fileName} (level ${pkg.level})` : pkg.fileName;
+const childHead = (text: string) => text.replace(/ \([^()]*\).*$/, '').trim();
+
+/**
+ * Compares two or more loaded customization packages: detects overlapping items across packages
+ * in publish-level order, computes combined Classic vs Modern UI coverage across the whole set,
+ * and aggregates compiled code (.dll) warnings. Only names are compared.
+ */
+export function analyzePackages(input: readonly NamedPackage[]): MultiPackageAnalysis {
+  const packages = input
+    .map((pkg, index) => ({ pkg, index, rank: levelRank(pkg.inventory.level) }))
+    .sort((a, b) => (a.rank - b.rank) || (a.index - b.index))
+    .map(item => item.pkg);
+
+  interface Bucket {
+    category: string;
+    target: string;
+    hits: Map<number, Set<string>>;
+  }
+  const buckets = new Map<string, Bucket>();
+  const record = (category: string, key: string, target: string, pkgIndex: number, members: string[] = []) => {
+    const cleanKey = key.trim().toLowerCase();
+    if (!cleanKey || cleanKey === NO_NAME.toLowerCase()) return;
+    const bucketKey = `${category}::${cleanKey}`;
+    let bucket = buckets.get(bucketKey);
+    if (!bucket) { bucket = { category, target, hits: new Map() }; buckets.set(bucketKey, bucket); }
+    let set = bucket.hits.get(pkgIndex);
+    if (!set) { set = new Set(); bucket.hits.set(pkgIndex, set); }
+    for (const member of members) {
+      const head = childHead(member);
+      if (head && head !== NO_NAME) set.add(head);
+    }
+  };
+
+  // Combined Classic vs Modern UI maps across all packages
+  const classic = new Map<string, { display: string; packages: Set<number> }>();
+  const modern = new Map<string, { display: string; packages: Set<number> }>();
+  const addClassic = (path: string, pkgIndex: number) => {
+    if (!/\.aspx$/i.test(path)) return;
+    const name = pageName(path);
+    if (!name) return;
+    const existing = classic.get(name) ?? { display: path, packages: new Set<number>() };
+    existing.packages.add(pkgIndex);
+    classic.set(name, existing);
+  };
+  const addModern = (screenId: string, pkgIndex: number) => {
+    const key = screenId.toLowerCase();
+    const existing = modern.get(key) ?? { display: screenId, packages: new Set<number>() };
+    existing.packages.add(pkgIndex);
+    modern.set(key, existing);
+  };
+
+  packages.forEach((pkg, pkgIndex) => {
+    for (const group of pkg.inventory.groups) {
+      for (const entry of group.entries) {
+        if (group.id === 'pages') {
+          const key = /\.aspx$/i.test(entry.name) ? pageName(entry.name) : entry.name;
+          record('Classic page', key, entry.name, pkgIndex);
+          addClassic(entry.name, pkgIndex);
+        } else if (group.id === 'modern') {
+          const isPath = /[\\/]/.test(entry.name);
+          record('Modern UI screen', entry.name, entry.name, pkgIndex);
+          if (!isPath && entry.name !== NO_NAME) addModern(entry.name, pkgIndex);
+        } else if (group.id === 'automation') {
+          record('Workflow', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'code') {
+          record('Code item', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'dacs') {
+          record('Data access class', entry.name, entry.name, pkgIndex, entry.children || []);
+        } else if (group.id === 'tables') {
+          record('Table change', entry.name, entry.name, pkgIndex, entry.children || []);
+        } else if (group.id === 'sql') {
+          record('Database script', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'reports') {
+          record('Report', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'inquiries') {
+          record('Generic inquiry', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'dashboards') {
+          record('Dashboard', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'rights') {
+          record('Access rights', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'files') {
+          if (/^pages[\\/].*\.aspx$/i.test(entry.name)) {
+            record('Classic page', pageName(entry.name), entry.name, pkgIndex);
+            addClassic(entry.name, pkgIndex);
+          } else {
+            record(/\.dll$/i.test(entry.name) ? 'Compiled code (.dll)' : 'File', entry.name, entry.name, pkgIndex);
+          }
+        }
+      }
+    }
+  });
+
+  const conflictList: PackageConflict[] = [];
+  const conflictEntries: InventoryEntry[] = [];
+  for (const bucket of buckets.values()) {
+    if (bucket.hits.size < 2) continue;
+    const hitIndices = [...bucket.hits.keys()].sort((a, b) => a - b);
+    const hitPackages = hitIndices.map(index => ({ fileName: packages[index].fileName, level: packages[index].inventory.level }));
+    // Find fields/columns touched by 2+ packages on the same DAC or Table
+    const memberCounts = new Map<string, { label: string; count: number }>();
+    for (const index of hitIndices) {
+      for (const member of bucket.hits.get(index)!) {
+        const k = member.toLowerCase();
+        const cur = memberCounts.get(k) ?? { label: member, count: 0 };
+        cur.count++;
+        memberCounts.set(k, cur);
+      }
+    }
+    const overlap = [...memberCounts.values()].filter(m => m.count >= 2).map(m => m.label);
+    conflictList.push({ category: bucket.category, target: bucket.target, packages: hitPackages, ...(overlap.length ? { overlap } : {}) });
+    const children = hitPackages.map(pkg => packageTag(pkg));
+    if (overlap.length) children.push(`Overlapping members: ${overlap.join(', ')}`);
+    conflictEntries.push({
+      name: `${bucket.category}: ${bucket.target}`,
+      note: `${hitPackages.length} packages${overlap.length ? ` · ${overlap.length} overlapping` : ''}`,
+      children
+    });
+  }
+
+  const conflicts: InventoryGroup = {
+    id: 'conflicts',
+    title: 'Conflicts across packages',
+    count: conflictList.length,
+    hint: CONFLICTS_HINT,
+    entries: conflictEntries.slice(0, ENTRY_LIMIT)
+  };
+
+  let coverage: InventoryGroup | null = null;
+  if (classic.size || modern.size) {
+    const classicOnly = [...classic].filter(([name]) => !modern.has(name)).map(([, info]) => info.display);
+    const modernOnly = [...modern].filter(([name]) => !classic.has(name)).map(([, info]) => info.display);
+    const both = [...modern].filter(([name]) => classic.has(name)).map(([name, modInfo]) => {
+      const clsInfo = classic.get(name)!;
+      const sharedPkg = [...modInfo.packages].some(index => clsInfo.packages.has(index));
+      return sharedPkg ? modInfo.display : `${modInfo.display} (split across packages)`;
+    });
+    const entry = (name: string, list: string[], one: string, many: string): InventoryEntry =>
+      list.length ? { name, note: `${list.length} ${list.length === 1 ? one : many}`, children: list.slice(0, ENTRY_LIMIT) } : { name, note: 'none' };
+    coverage = {
+      id: 'coverage',
+      title: 'Classic and Modern UI (all packages)',
+      count: classicOnly.length + modernOnly.length,
+      hint: COMBINED_COVERAGE_HINT,
+      entries: [entry('Classic only', classicOnly, 'page', 'pages'), entry('Modern UI only', modernOnly, 'screen', 'screens'), entry('In both', both, 'screen', 'screens')]
+    };
+  }
+
+  const compiled = packages
+    .map(pkg => ({ fileName: pkg.fileName, files: compiledFiles(pkg.inventory) }))
+    .filter(item => item.files.length > 0);
+
+  return { packages, conflicts, conflictList, coverage, compiled };
+}
+
+/** Markdown summary for a multi-package comparison: packages, compiled code, conflicts, combined coverage, then each package's inventory. */
+export function multiInventoryMarkdown(analysis: MultiPackageAnalysis): string {
+  const lines = [`# Customization package comparison (${analysis.packages.length} packages)`, ''];
+  lines.push('## Packages (publish order)', '');
+  for (const pkg of analysis.packages) {
+    const meta = [
+      pkg.inventory.level && `level ${pkg.inventory.level}`,
+      pkg.inventory.productVersion && `Acumatica ${pkg.inventory.productVersion}`,
+      pkg.inventory.isv && 'ISV'
+    ].filter(Boolean).join(', ');
+    const counts = inventorySummary(pkg.inventory) || 'empty';
+    lines.push(`- ${pkg.fileName}${meta ? ` (${meta})` : ''} — ${counts}`);
+  }
+  if (analysis.compiled.length) {
+    lines.push('', '## Compiled code warning', '');
+    for (const item of analysis.compiled) lines.push(`- ${item.fileName}: ${item.files.join(', ')}`);
+  }
+  lines.push('', `## ${analysis.conflicts.title} (${analysis.conflicts.count})`, '');
+  if (!analysis.conflicts.entries.length) lines.push('No overlapping items found across these packages.');
+  else {
+    lines.push(CONFLICTS_HINT, '');
+    for (const entry of analysis.conflicts.entries) {
+      lines.push(`- ${entry.name}${entry.note ? ` — ${entry.note}` : ''}`);
+      for (const child of entry.children || []) lines.push(`  - ${child}`);
+    }
+  }
+  if (analysis.coverage) {
+    lines.push('', `## ${analysis.coverage.title}: ${analysis.coverage.count} on one side only`, '', COMBINED_COVERAGE_HINT, '');
+    for (const entry of analysis.coverage.entries) {
+      lines.push(`- ${entry.name}${entry.note ? ` — ${entry.note}` : ''}`);
+      for (const child of entry.children || []) lines.push(`  - ${child}`);
+    }
+  }
+  for (const pkg of analysis.packages) {
+    lines.push('', '---', '', inventoryMarkdown(pkg.fileName, pkg.inventory).trimEnd());
+  }
   return lines.join('\n') + '\n';
 }
