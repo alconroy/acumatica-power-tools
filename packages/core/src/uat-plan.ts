@@ -129,6 +129,8 @@ export function buildUatPlan(fileName: string, inventory: ProjectInventory, gene
     `Open the generic inquiry ${inquiry.name} and check its results and filters.`, 'It opens with no error message and shows the expected columns and rows.'])));
   user.push(section('Dashboards', entriesOf(inventory, 'dashboards').map(dashboard => [
     `Open the dashboard ${dashboard.name}.`, 'It opens with no error message and every widget loads its data.'])));
+  user.push(section('Shared filters', entriesOf(inventory, 'filters').map(filter => [
+    `Select the shared filter ${filter.name} and verify the displayed records.`, 'The filter is selectable and returns the agreed subset of records with no error.'])));
   user.push(section('Mobile app menu', entriesOf(inventory, 'mobile').filter(entry => isMobileMenu(entry.name)).map(() => [
     'Open the main menu of the Acumatica mobile app.', 'It shows the screens agreed for mobile, and each one opens.'])));
   user.push(section('Menus', entriesOf(inventory, 'sitemap').map(entry => {
@@ -160,6 +162,16 @@ export function buildUatPlan(fileName: string, inventory: ProjectInventory, gene
   ]));
   consultant.push(section('Access rights', entriesOf(inventory, 'rights').map(entry => [
     `Sign in as an ordinary user with the agreed role and open ${entry.name}${entry.note ? ` (${entry.note})` : ''}.`, `Access matches what was agreed for each role. ${AS_AGREED}`])));
+  consultant.push(section('Business events', entriesOf(inventory, 'bpevents').map(entry => [
+    `Trigger or review the business event ${entry.name}${entry.note ? ` (${entry.note})` : ''} on Business Events (SM302050).`, `The event fires and completes its subscribers as agreed. ${AS_AGREED}`])));
+  consultant.push(section('Push notifications', entriesOf(inventory, 'push').map(entry => [
+    `Check the push notification destination ${entry.name}${entry.note ? ` (${entry.note})` : ''} on Push Notifications (SM302000).`, `Notifications deliver to the agreed destination without queue errors. ${AS_AGREED}`])));
+  consultant.push(section('Webhooks', entriesOf(inventory, 'webhooks').map(entry => [
+    `Verify the webhook ${entry.name} on Webhooks (SM304000) with a test request.`, `The webhook receives and processes the payload as agreed. ${AS_AGREED}`])));
+  consultant.push(section('Web service endpoints', entriesOf(inventory, 'endpoints').map(entry => [
+    `Open Web Service Endpoints (SM207060), locate ${entry.name}, and run an agreed integration call against it.`, `The endpoint validates with no errors and returns the agreed response. ${AS_AGREED}`])));
+  consultant.push(section('Import & export scenarios', entriesOf(inventory, 'scenarios').map(entry => [
+    `Run the scenario ${entry.name}${entry.note ? ` (${entry.note})` : ''} on a test data set.`, `It completes with no mapping errors and produces the agreed records or file. ${AS_AGREED}`])));
   consultant.push(section('Classic and Modern UI gaps', [
     ...childrenOf(inventory.coverage, 'Classic only').map((page): [string, string] => [`${page} is customized in the Classic UI and has no Modern UI files in this package. Open the same screen in the Modern UI.`, 'Decide with the customer whether the customization is needed there. If it is, it is in another package or still has to be built.']),
     ...childrenOf(inventory.coverage, 'Modern UI only').map((id): [string, string] => [`Screen ${id} has Modern UI files in this package and no Classic page. Open the same screen in the Classic UI.`, 'Decide with the customer whether the Classic UI is still used for this screen. If it is, the customization is in another package or still has to be built.'])
@@ -260,6 +272,8 @@ export function buildMultiUatPlan(analysis: MultiPackageAnalysis, generatedOn: s
     `Open the generic inquiry ${inquiry.name}${pkgTag(pkg.fileName)} and check its results and filters.`, 'It opens with no error message and shows the expected columns and rows.']))));
   user.push(section('Dashboards', analysis.packages.flatMap(pkg => entriesOf(pkg.inventory, 'dashboards').map((dashboard): [string, string] => [
     `Open the dashboard ${dashboard.name}${pkgTag(pkg.fileName)}.`, 'It opens with no error message and every widget loads its data.']))));
+  user.push(section('Shared filters', analysis.packages.flatMap(pkg => entriesOf(pkg.inventory, 'filters').map((filter): [string, string] => [
+    `Select the shared filter ${filter.name}${pkgTag(pkg.fileName)} and verify the displayed records.`, 'The filter is selectable and returns the agreed subset of records with no error.']))));
   if (analysis.packages.some(pkg => entriesOf(pkg.inventory, 'mobile').some(entry => isMobileMenu(entry.name)))) {
     user.push(section('Mobile app menu', [['Open the main menu of the Acumatica mobile app.', 'It shows the screens agreed for mobile, and each one opens.']]));
   }
@@ -298,6 +312,16 @@ export function buildMultiUatPlan(analysis: MultiPackageAnalysis, generatedOn: s
   ])));
   consultant.push(section('Access rights', analysis.packages.flatMap(pkg => entriesOf(pkg.inventory, 'rights').map((entry): [string, string] => [
     `Sign in as an ordinary user with the agreed role and open ${entry.name}${entry.note ? ` (${entry.note})` : ''}${pkgTag(pkg.fileName)}.`, `Access matches what was agreed for each role. ${AS_AGREED}`]))));
+  consultant.push(section('Business events', analysis.packages.flatMap(pkg => entriesOf(pkg.inventory, 'bpevents').map((entry): [string, string] => [
+    `Trigger or review the business event ${entry.name}${entry.note ? ` (${entry.note})` : ''}${pkgTag(pkg.fileName)} on Business Events (SM302050).`, `The event fires and completes its subscribers as agreed. ${AS_AGREED}`]))));
+  consultant.push(section('Push notifications', analysis.packages.flatMap(pkg => entriesOf(pkg.inventory, 'push').map((entry): [string, string] => [
+    `Check the push notification destination ${entry.name}${entry.note ? ` (${entry.note})` : ''}${pkgTag(pkg.fileName)} on Push Notifications (SM302000).`, `Notifications deliver to the agreed destination without queue errors. ${AS_AGREED}`]))));
+  consultant.push(section('Webhooks', analysis.packages.flatMap(pkg => entriesOf(pkg.inventory, 'webhooks').map((entry): [string, string] => [
+    `Verify the webhook ${entry.name}${pkgTag(pkg.fileName)} on Webhooks (SM304000) with a test request.`, `The webhook receives and processes the payload as agreed. ${AS_AGREED}`]))));
+  consultant.push(section('Web service endpoints', analysis.packages.flatMap(pkg => entriesOf(pkg.inventory, 'endpoints').map((entry): [string, string] => [
+    `Open Web Service Endpoints (SM207060), locate ${entry.name}${pkgTag(pkg.fileName)}, and run an agreed integration call against it.`, `The endpoint validates with no errors and returns the agreed response. ${AS_AGREED}`]))));
+  consultant.push(section('Import & export scenarios', analysis.packages.flatMap(pkg => entriesOf(pkg.inventory, 'scenarios').map((entry): [string, string] => [
+    `Run the scenario ${entry.name}${entry.note ? ` (${entry.note})` : ''}${pkgTag(pkg.fileName)} on a test data set.`, `It completes with no mapping errors and produces the agreed records or file. ${AS_AGREED}`]))));
   consultant.push(section('Classic and Modern UI gaps', [
     ...childrenOf(analysis.coverage, 'Classic only').map((page): [string, string] => [`${page} is customized in the Classic UI and has no Modern UI files across these packages. Open the same screen in the Modern UI.`, 'Decide with the customer whether the customization is needed there. If it is, it is in another package or still has to be built.']),
     ...childrenOf(analysis.coverage, 'Modern UI only').map((id): [string, string] => [`Screen ${id} has Modern UI files across these packages and no Classic page. Open the same screen in the Classic UI.`, 'Decide with the customer whether the Classic UI is still used for this screen. If it is, the customization is in another package or still has to be built.'])

@@ -69,6 +69,8 @@ export interface EnvironmentProfile {
   name: string;
   baseUrl: string;
   tenant?: string;
+  /** Optional customer, client, or team group label for organizing many environments. */
+  group?: string;
   kind: EnvironmentKind;
   color: string;
   /** Position in the pinned group at the top of the list, 0 first; absent when not pinned. */

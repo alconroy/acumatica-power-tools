@@ -1,3 +1,4 @@
+import { readManagedPolicy } from '../../../../../packages/core/src/chrome';
 import { classifyEnvironment, environmentLabel } from '../../../../../packages/core/src/environments';
 import { testSiteRoot } from '../../../../../packages/core/src/links';
 import { redactForAi } from '../../../../../packages/core/src/redact';
@@ -40,16 +41,17 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
   const prefixBox = find<HTMLInputElement>('ut-prefix'), prefixNote = find('ut-prefix-note');
   const inquiryRow = find('ut-inquiries-row'), inquiryBox = find<HTMLInputElement>('ut-inquiries'), inquiryCount = find('ut-inquiries-count');
   const reportRow = find('ut-reports-row'), reportBox = find<HTMLInputElement>('ut-reports'), reportCount = find('ut-reports-count');
-  const startButton = find<HTMLButtonElement>('ut-start'), stopButton = find<HTMLButtonElement>('ut-stop'), resumeButton = find<HTMLButtonElement>('ut-resume');
+  const startButton = find<HTMLButtonElement>('ut-start'), stopButton = find<HTMLButtonElement>('ut-stop'), resumeButton = find<HTMLButtonElement>('ut-resume'), retestButton = container.querySelector<HTMLButtonElement>('#ut-retest');
   const status = find('ut-status'), traceLine = find('ut-trace'), runSection = find('ut-run');
   const progress = find<HTMLProgressElement>('ut-progress'), countLine = find('ut-count'), totals = find('ut-totals'), baselineLine = find('ut-baseline'), filters = find('ut-filters'), resultList = find('ut-results');
   const exportButton = find<HTMLButtonElement>('ut-export'), compareButton = find<HTMLButtonElement>('ut-compare'), compareClearButton = find<HTMLButtonElement>('ut-compare-clear'), compareInput = find<HTMLInputElement>('ut-compare-file');
   const copyButton = find<HTMLButtonElement>('ut-copy'), copyAiButton = find<HTMLButtonElement>('ut-copy-ai'), clearButton = find<HTMLButtonElement>('ut-clear');
   const redactToggle = container.querySelector<HTMLInputElement>('#ut-redact');
+  const redactLabel = container.querySelector<HTMLElement>('#ut-redact-label');
 
   let map: SiteMap | null = null, mapRoot = '', mapPageUrl = '', mapSource: 'page' | 'site' = 'page', selected = new Set<string>(), loadToken = 0;
   let pendingHandoff: { ids: string[]; label: string } | null = null;
-  let baseline: BaselineEntry[] | null = null, baselineName = '', currentDiff: RunDiff | null = null, redactEnabled = true;
+  let baseline: BaselineEntry[] | null = null, baselineName = '', currentDiff: RunDiff | null = null, redactEnabled = false, managedRedaction = false;
   let state: RunState = 'idle', results: TestResult[] = [], remaining: SelectedScreen[] = [], total = 0, runRoot = '', startedAt = '', trace: TraceStatus | null = null, runEnvironment = '';
   let runner: Runner | null = null, resultFilter: ResultFilter = 'ALL', profiles: EnvironmentProfile[] = [];
   let sessionStart = 0, sessionDone = 0, saveFailed = false;
@@ -264,6 +266,12 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
     startButton.hidden = running; stopButton.hidden = !running;
     const canResume = (state === 'stopped' || state === 'paused') && remaining.length > 0;
     resumeButton.hidden = !canResume; resumeButton.textContent = canResume ? `Resume (${remaining.length} left)` : 'Resume';
+    const failedOrWarn = results.filter(item => item.status === 'FAIL' || item.status === 'WARN');
+    const canRetest = (state === 'done' || state === 'stopped') && failedOrWarn.length > 0 && Boolean(runRoot || mapRoot);
+    if (retestButton) {
+      retestButton.hidden = !canRetest;
+      retestButton.textContent = canRetest ? `Re-test ${plural(failedOrWarn.length, 'issue')}` : 'Re-test failures';
+    }
     runSection.hidden = !results.length && state === 'idle';
     renderTrace(); renderProgress(); renderResults();
   }
@@ -283,6 +291,14 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
   prefixBox.addEventListener('input', renderSummary);
   startButton.addEventListener('click', () => begin(selection(), mapRoot, mapPageUrl, false));
   resumeButton.addEventListener('click', () => begin(remaining, runRoot, runRoot === mapRoot ? mapPageUrl : '', true));
+  retestButton?.addEventListener('click', () => {
+    const retryScreens: SelectedScreen[] = results
+      .filter(item => item.status === 'FAIL' || item.status === 'WARN')
+      .map(item => ({ screenId: item.id, title: item.title, workspaces: item.workspaces }));
+    const targetRoot = runRoot || mapRoot;
+    if (!retryScreens.length || !targetRoot) return;
+    begin(retryScreens, targetRoot, targetRoot === mapRoot ? mapPageUrl : '', false);
+  });
   stopButton.addEventListener('click', () => runner?.stop());
   for (const [value, label] of FILTERS) {
     const button = document.createElement('button'); button.type = 'button'; button.dataset.filter = value; button.textContent = label;
@@ -343,12 +359,25 @@ export function mountUpgradePanel(container: HTMLElement, services: PanelService
   // Closing the panel ends the run; close the test tab with it rather than leaving it behind.
   globalThis.addEventListener?.('pagehide', () => runner?.stop());
 
-  const loadLocalSettings = () => void chrome.storage.local.get(['environmentProfiles', 'redactForAi']).then(saved => {
+  const loadLocalSettings = () => void Promise.all([
+    chrome.storage.local.get(['environmentProfiles', 'redactForAi']),
+    readManagedPolicy(),
+  ]).then(([saved, managed]) => {
     profiles = (saved.environmentProfiles || []) as EnvironmentProfile[];
-    redactEnabled = saved.redactForAi !== false;
-    if (redactToggle) redactToggle.checked = redactEnabled;
+    managedRedaction = managed.redactForAi === true;
+    redactEnabled = managedRedaction ? true : saved.redactForAi === true;
+    if (redactToggle) {
+      redactToggle.checked = redactEnabled;
+      redactToggle.disabled = managedRedaction;
+    }
+    if (redactLabel) {
+      redactLabel.textContent = managedRedaction
+        ? '🔒 Redact sensitive data before Copy for AI (managed)'
+        : '🔒 Redact sensitive data before Copy for AI';
+    }
   }).catch(() => undefined);
   redactToggle?.addEventListener('change', () => {
+    if (managedRedaction) { redactToggle.checked = true; return; }
     redactEnabled = redactToggle.checked;
     void chrome.storage.local.set({ redactForAi: redactEnabled }).catch(() => undefined);
   });

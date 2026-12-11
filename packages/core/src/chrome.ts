@@ -33,3 +33,39 @@ export function storageGet<T>(key: string, fallback: T): Promise<T> {
 export function storageSet<T>(key: string, value: T): Promise<void> {
   return chrome.storage.local.set({ [key]: value });
 }
+
+export interface ManagedPolicy {
+  redactForAi?: boolean;
+  experimentalClassicResolver?: boolean;
+}
+
+/**
+ * Reads optional read-only enterprise policies from chrome.storage.managed.
+ * Safely resolves to `{}` when no policy is configured or the browser/context does not expose managed storage.
+ */
+export async function readManagedPolicy(): Promise<ManagedPolicy> {
+  try {
+    const managed = (globalThis as { chrome?: typeof chrome }).chrome?.storage?.managed;
+    if (!managed || typeof managed.get !== 'function') return {};
+    const data = await new Promise<Record<string, unknown>>(resolve => {
+      try {
+        const getter = managed.get as unknown as (keys: string[], cb: (items: Record<string, unknown>) => void) => unknown;
+        const result = getter(['redactForAi', 'experimentalClassicResolver'], items => {
+          if (chrome.runtime?.lastError) { resolve({}); return; }
+          resolve(items || {});
+        });
+        if (result && typeof (result as Promise<unknown>).then === 'function') {
+          (result as Promise<Record<string, unknown>>).then(items => resolve(items || {}), () => resolve({}));
+        }
+      } catch {
+        resolve({});
+      }
+    });
+    const out: ManagedPolicy = {};
+    if (typeof data.redactForAi === 'boolean') out.redactForAi = data.redactForAi;
+    if (typeof data.experimentalClassicResolver === 'boolean') out.experimentalClassicResolver = data.experimentalClassicResolver;
+    return out;
+  } catch {
+    return {};
+  }
+}

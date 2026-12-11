@@ -196,3 +196,11 @@ summary.cz-head::after{order:1;margin-left:auto}
 .cz-pkg>.cz-group{margin-left:10px;border-top:1px solid var(--hairline);border-bottom:0}
 #cz-compiled{margin:8px 0 12px;color:var(--accent-text);font-weight:700;overflow-wrap:anywhere}
 #cz-compiled span{display:block}#cz-compiled span+span{margin-top:4px}
+.pin-head h2{margin:0 0 6px}
+#pinboard-list{max-height:200px;overflow-y:auto;margin:6px 0 8px;border-top:1px solid var(--hairline)}
+.pin-row{display:flex;align-items:center;gap:6px;padding:5px 2px;border-bottom:1px solid var(--hairline)}
+.pin-text{flex:1;min-width:0;overflow-wrap:anywhere;font:12px var(--mono);font-weight:600}
+.pin-text small{display:block;color:var(--muted);font:11px var(--font);font-weight:400}
+.pin-remove{flex:none;padding:2px 6px;font-size:12px}
+#environment-group{flex:0 1 auto;max-width:160px}
+.cz-diff-add{color:var(--success-text)}.cz-diff-rem{color:var(--accent-text)}.cz-diff-chg{color:var(--warn-text)}

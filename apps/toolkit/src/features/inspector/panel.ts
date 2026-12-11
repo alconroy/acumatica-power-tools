@@ -1,5 +1,6 @@
-import { copyText } from '../../../../../packages/core/src/chrome';
+import { copyText, readManagedPolicy } from '../../../../../packages/core/src/chrome';
 import { buildDacBrowserUrl, buildDacSourceUrl } from '../../../../../packages/core/src/links';
+import { pinEntryFromInspection, pinboardToCsv, pinboardToMarkdown, type PinboardEntry } from '../../../../../packages/core/src/pinboard';
 import type { CapturedValue, FieldContext, PageContext } from '../../../../../packages/core/src/types';
 
 import type { PanelServices } from '../../services';
@@ -19,18 +20,29 @@ const historyElement = container.querySelector<HTMLElement>('#history')!;
 const ui = container.querySelector<HTMLElement>('#ui')!;
 let currentTabId: number | undefined;
 let experimental = false;
+let managedRedaction = false;
+let managedDisableExperimental = false;
+const pinButton = container.querySelector<HTMLButtonElement>('#pin-field');
+const pinSection = container.querySelector<HTMLElement>('#pinboard-section');
+const pinCount = container.querySelector<HTMLElement>('#pinboard-count');
+const pinList = container.querySelector<HTMLElement>('#pinboard-list');
+const pinCopyMdButton = container.querySelector<HTMLButtonElement>('#pin-copy-md');
+const pinCopyCsvButton = container.querySelector<HTMLButtonElement>('#pin-copy-csv');
+const pinClearButton = container.querySelector<HTMLButtonElement>('#pin-clear');
 const copyAiButton = container.querySelector<HTMLButtonElement>('#copy-ai')!;
 const redactToggle = container.querySelector<HTMLInputElement>('#inspect-redact');
+const redactLabel = container.querySelector<HTMLElement>('#inspect-redact-label');
 const experimentalHint = container.querySelector<HTMLElement>('#experimental-hint')!;
 let currentDocumentId = '';
 let currentFrameId: number | undefined;
 let selected: FieldContext | null = null;
 let history: FieldContext[] = [];
+let pinned: PinboardEntry[] = [];
 let resolverEligible = false;
 const copyFeedbackTimers = new Map<HTMLButtonElement, number>();
 // Inspections of tabs the user switched away from, kept in panel memory only.
 // A parked tab's entry is dropped when that tab navigates or closes.
-const parked = new Map<number, { selected: FieldContext | null; history: FieldContext[]; documentId: string; frameId?: number }>();
+const parked = new Map<number, { selected: FieldContext | null; history: FieldContext[]; pinned: PinboardEntry[]; documentId: string; frameId?: number }>();
 
 function display(value: CapturedValue): string {
   if (value.source === 'user-disabled') return 'Not captured (turned off)';
@@ -78,6 +90,7 @@ function renderResult() {
     metadataQuality.className = '';
     copyButton.disabled = true;
     copyAiButton.disabled = true;
+    if (pinButton) pinButton.disabled = true;
     classicResolver.hidden = true;
     experimentalHint.hidden = true;
     return;
@@ -123,10 +136,43 @@ function renderResult() {
   }
   copyButton.disabled = false;
   copyAiButton.disabled = false;
+  if (pinButton) pinButton.disabled = false;
   const missingClassicMapping = selected.page.ui === 'classic' &&
     (selected.field.state === 'unavailable' || selected.dac.state === 'unavailable');
   classicResolver.hidden = !(experimental && resolverEligible && missingClassicMapping);
-  experimentalHint.hidden = experimental || !missingClassicMapping;
+  experimentalHint.hidden = experimental || managedDisableExperimental || !missingClassicMapping;
+}
+
+function renderPinboard() {
+  if (!pinSection || !pinList || !pinCount) return;
+  pinSection.hidden = pinned.length === 0;
+  pinCount.textContent = pinned.length ? `(${pinned.length})` : '';
+  pinList.replaceChildren();
+  for (const entry of pinned) {
+    const row = document.createElement('div');
+    row.className = 'pin-row';
+    const text = document.createElement('span');
+    text.className = 'pin-text';
+    const primary = [entry.view, entry.field || entry.label || entry.binding].filter(Boolean).join('.');
+    const meta = [entry.dac, entry.dataType, entry.label && primary !== entry.label ? entry.label : ''].filter(Boolean).join(' · ');
+    text.textContent = primary || '(field)';
+    if (meta) {
+      const small = document.createElement('small');
+      small.textContent = meta;
+      text.append(small);
+    }
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'pin-remove';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `Remove ${primary || 'pinned field'}`);
+    remove.addEventListener('click', () => {
+      pinned = pinned.filter(item => item.key !== entry.key);
+      renderPinboard();
+    });
+    row.append(text, remove);
+    pinList.append(row);
+  }
 }
 
 function renderHistory() {
@@ -144,11 +190,13 @@ function renderHistory() {
 function clearPage() {
   selected = null;
   history = [];
+  pinned = [];
   currentDocumentId = '';
   currentFrameId = undefined;
   resolverEligible = false;
   renderResult();
   renderHistory();
+  renderPinboard();
 }
 
 async function dispatch() {
@@ -169,6 +217,46 @@ function showCopied(button: HTMLButtonElement, label: string) {
     copyFeedbackTimers.delete(button);
   }, 2000));
 }
+
+pinButton?.addEventListener('click', () => {
+  if (!selected) return;
+  const entry = pinEntryFromInspection(selected);
+  if (pinned.some(item => item.key === entry.key)) {
+    status.textContent = 'Field is already pinned.'; status.className = '';
+    return;
+  }
+  pinned = [...pinned, entry];
+  renderPinboard();
+  status.textContent = `Pinned ${entry.field || entry.label || 'field'} (${pinned.length} on pinboard).`; status.className = '';
+});
+
+pinCopyMdButton?.addEventListener('click', async () => {
+  if (!pinned.length) return;
+  try {
+    await copyText(pinboardToMarkdown(pinned));
+    status.textContent = `Copied ${pinned.length} pinned field${pinned.length === 1 ? '' : 's'} as Markdown.`; status.className = '';
+    showCopied(pinCopyMdButton, 'Copy Markdown');
+  } catch {
+    status.textContent = 'Clipboard access failed. Keep the panel open and try again.'; status.className = 'error';
+  }
+});
+
+pinCopyCsvButton?.addEventListener('click', async () => {
+  if (!pinned.length) return;
+  try {
+    await copyText(pinboardToCsv(pinned));
+    status.textContent = `Copied ${pinned.length} pinned field${pinned.length === 1 ? '' : 's'} as CSV.`; status.className = '';
+    showCopied(pinCopyCsvButton, 'Copy CSV');
+  } catch {
+    status.textContent = 'Clipboard access failed. Keep the panel open and try again.'; status.className = 'error';
+  }
+});
+
+pinClearButton?.addEventListener('click', () => {
+  pinned = [];
+  renderPinboard();
+  status.textContent = 'Field pinboard cleared.'; status.className = '';
+});
 
 copyAiButton.addEventListener('click', async () => {
   if (!selected) return;
@@ -261,12 +349,30 @@ function onMessage(message: any, sender: chrome.runtime.MessageSender) {
     status.className = 'error';
   }
 }
+const applyManagedUi = () => {
+  if (managedDisableExperimental) experimental = false;
+  if (redactToggle) {
+    if (managedRedaction) redactToggle.checked = true;
+    redactToggle.disabled = managedRedaction;
+  }
+  if (redactLabel) {
+    redactLabel.textContent = managedRedaction ? '🔒 Redact for AI (managed)' : '🔒 Redact for AI';
+  }
+};
 const settingsChanged = () => void chrome.storage.local.get(['experimentalClassicResolver', 'redactForAi']).then(settings => {
-  experimental = settings.experimentalClassicResolver === true;
-  if (redactToggle) redactToggle.checked = settings.redactForAi !== false;
+  experimental = managedDisableExperimental ? false : settings.experimentalClassicResolver === true;
+  if (redactToggle) redactToggle.checked = managedRedaction ? true : settings.redactForAi === true;
+  applyManagedUi();
+  renderResult();
+});
+void readManagedPolicy().then(managed => {
+  managedRedaction = managed.redactForAi === true;
+  managedDisableExperimental = managed.experimentalClassicResolver === false;
+  applyManagedUi();
   renderResult();
 });
 redactToggle?.addEventListener('change', () => {
+  if (managedRedaction) { redactToggle.checked = true; return; }
   void chrome.storage.local.set({ redactForAi: redactToggle.checked }).catch(() => undefined);
 });
 chrome.storage.onChanged.addListener(settingsChanged);
@@ -274,20 +380,21 @@ chrome.tabs?.onUpdated?.addListener((tabId, change) => { if (change.status === '
 chrome.tabs?.onRemoved?.addListener(tabId => { parked.delete(tabId); });
 settingsChanged();
 renderResult();
+renderPinboard();
 
 // previousTabId is set only when the user switched tabs; without it this is a navigation clear.
 function onTabChanged(previousTabId?: number) {
-  if (previousTabId !== undefined && previousTabId === currentTabId && history.length) {
-    parked.set(previousTabId, { selected, history, documentId: currentDocumentId, frameId: currentFrameId });
+  if (previousTabId !== undefined && previousTabId === currentTabId && (history.length || pinned.length)) {
+    parked.set(previousTabId, { selected, history, pinned, documentId: currentDocumentId, frameId: currentFrameId });
   }
   currentTabId = services.tabId;
   clearPage();
   const restored = previousTabId !== undefined && currentTabId !== undefined ? parked.get(currentTabId) : undefined;
   if (!restored) { status.textContent = 'Open an Acumatica screen, then start inspection.'; return; }
   parked.delete(currentTabId!);
-  selected = restored.selected; history = restored.history;
+  selected = restored.selected; history = restored.history; pinned = restored.pinned || [];
   currentDocumentId = restored.documentId; currentFrameId = restored.frameId;
-  renderResult(); renderHistory();
+  renderResult(); renderHistory(); renderPinboard();
   if (selected) services.setField(selected);
   status.textContent = 'Inspection restored for this tab.'; status.className = '';
 }

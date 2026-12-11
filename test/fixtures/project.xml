@@ -207,6 +207,24 @@
             </data>
         </data-set>
     </ScreenWithRights>
-    <BpEvent>SECRET-EVENT-DEFINITION</BpEvent>
-    <SharedFilter>SECRET-FILTER-DEFINITION</SharedFilter>
+    <BpEvent>
+        <data-set>
+            <data>
+                <BPEvent>
+                    <row Name="ZZ-LoyaltyTierChanged" ScreenID="ZZ301000" Active="True">SECRET-EVENT-DEFINITION</row>
+                </BPEvent>
+            </data>
+        </data-set>
+    </BpEvent>
+    <SharedFilter>
+        <data-set>
+            <data>
+                <FilterHeader>
+                    <row FilterName="Gold Tier Orders" ScreenID="SO301000">SECRET-FILTER-DEFINITION</row>
+                </FilterHeader>
+            </data>
+        </data-set>
+    </SharedFilter>
+    <Locale>SECRET-LOCALE-DEFINITION</Locale>
+    <OAuthClient>SECRET-OAUTH-DEFINITION</OAuthClient>
 </Customization>

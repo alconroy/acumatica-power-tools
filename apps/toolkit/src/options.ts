@@ -1,13 +1,16 @@
+import { readManagedPolicy } from '../../../packages/core/src/chrome';
 import { PROMPT_PRESETS } from './prompts';
 import { STORE_LINKS, STORE_NAMES, WEBSITE, otherStores, primaryStore, type Tool } from './tool-links';
 import { applyTheme, watchTheme } from './theme';
 import { INVENTORY_COLORS_KEY, INVENTORY_COLOR_DEFAULTS, INVENTORY_COLOR_KINDS, applyInventoryColors, watchInventoryColors, type InventoryColorKind, type InventoryColors } from './inventory-colors';
 const preset=document.querySelector<HTMLSelectElement>('#preset')!, prompt=document.querySelector<HTMLTextAreaElement>('#prompt')!;
 const experimental=document.querySelector<HTMLInputElement>('#experimental')!, redactForAi=document.querySelector<HTMLInputElement>('#redact-for-ai')!;
+const redactDesc=document.querySelector<HTMLElement>('#redact-desc'), experimentalDesc=document.querySelector<HTMLElement>('#experimental-desc');
 const status=document.querySelector<HTMLElement>('#status')!, dirty=document.querySelector<HTMLElement>('#dirty')!, preview=document.querySelector<HTMLElement>('#prompt-preview')!;
 const PLACEHOLDERS=['screenId','screenName','ui','environment','url'];
 const SAMPLE:Record<string,string>={screenId:'SO301000',screenName:'Sales Orders',ui:'Modern',environment:'Northwind Fire',url:'https://erp.example/acumatica/Main?ScreenId=SO301000'};
-let saved={prompt:'',experimental:false,redactForAi:true};
+let managedRedaction=false, managedDisableExperimental=false;
+let saved={prompt:'',experimental:false,redactForAi:false};
 for(const entry of [...PROMPT_PRESETS,{id:'custom',name:'Custom (write your own)',text:''}]) {
   const option=document.createElement('option');option.value=entry.id;option.textContent=entry.name;preset.append(option);
 }
@@ -19,7 +22,7 @@ const renderPreview=()=>{
     return document.createTextNode(part);
   }));
 };
-const snapshot=()=>({prompt:prompt.value.trim(),experimental:experimental.checked,redactForAi:redactForAi.checked});
+const snapshot=()=>({prompt:prompt.value.trim(),experimental:managedDisableExperimental?false:experimental.checked,redactForAi:managedRedaction?true:redactForAi.checked});
 const refresh=()=>{const now=snapshot();dirty.hidden=now.prompt===saved.prompt&&now.experimental===saved.experimental&&now.redactForAi===saved.redactForAi;if(!dirty.hidden&&status.textContent==='Settings saved.')status.textContent='';renderPreview();};
 preset.addEventListener('change',()=>{const entry=PROMPT_PRESETS.find(item=>item.id===preset.value);if(entry)prompt.value=entry.text;refresh();});
 prompt.addEventListener('input',()=>{match();refresh();});
@@ -32,13 +35,20 @@ document.querySelector('#reset')!.addEventListener('click',()=>{prompt.value=PRO
 document.querySelector('form')!.addEventListener('submit',event=>{
   event.preventDefault();const text=prompt.value.trim();
   if(!text){status.textContent='Enter a prompt before saving.';return;}
-  void chrome.storage.local.set({aiPrompt:text,experimentalClassicResolver:experimental.checked,redactForAi:redactForAi.checked})
-    .then(()=>{saved=snapshot();status.textContent='Settings saved.';refresh();}).catch(error=>{status.textContent=String(error);});
+  const next=snapshot();
+  void chrome.storage.local.set({aiPrompt:text,experimentalClassicResolver:next.experimental,redactForAi:next.redactForAi})
+    .then(()=>{saved=next;status.textContent='Settings saved.';refresh();}).catch(error=>{status.textContent=String(error);});
 });
-void chrome.storage.local.get(['aiPrompt','experimentalClassicResolver','redactForAi']).then(settings=>{
+void Promise.all([chrome.storage.local.get(['aiPrompt','experimentalClassicResolver','redactForAi']),readManagedPolicy()]).then(([settings,managed])=>{
+  managedRedaction=managed.redactForAi===true;
+  managedDisableExperimental=managed.experimentalClassicResolver===false;
   prompt.value=typeof settings.aiPrompt==='string'?settings.aiPrompt:PROMPT_PRESETS[0].text;match();
-  experimental.checked=settings.experimentalClassicResolver===true;
-  redactForAi.checked=settings.redactForAi!==false;
+  experimental.checked=managedDisableExperimental?false:settings.experimentalClassicResolver===true;
+  experimental.disabled=managedDisableExperimental;
+  if(managedDisableExperimental&&experimentalDesc)experimentalDesc.textContent='Disabled by your organization administrator.';
+  redactForAi.checked=managedRedaction?true:settings.redactForAi===true;
+  redactForAi.disabled=managedRedaction;
+  if(managedRedaction&&redactDesc)redactDesc.textContent='Enforced by your organization administrator. Masks sensitive data locally before Copy for AI in Inspect and Upgrade Test.';
   saved=snapshot();refresh();
 }).catch(error=>{status.textContent=String(error);});
 const themeInputs=document.querySelectorAll<HTMLInputElement>('input[name=theme]');

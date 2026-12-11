@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildScreenUrl, captureEnvironment, classifyEnvironment, environmentLabel, exportProfiles, filterProfiles, importProfiles, matchProfiles, mergeProfiles, movePinned, normalizeProfile, setPinned } from '../../packages/core/src/environments';
+import { buildScreenUrl, captureEnvironment, classifyEnvironment, environmentLabel, exportProfiles, filterProfiles, importProfiles, matchProfiles, mergeProfiles, movePinned, normalizeProfile, profileGroups, setPinned } from '../../packages/core/src/environments';
 import type { EnvironmentProfile } from '../../packages/core/src/types';
 
 const profiles: EnvironmentProfile[] = [
@@ -157,5 +157,22 @@ describe('pinning and ordering environments', () => {
     // Alpha keeps its pin; Delta's imported position 0 ties with Alpha and the tie is broken by name.
     expect(order(merge.profiles)).toEqual(['a@0', 'd@1', 'b@2', 'c']);
     expect(merge).toMatchObject({ added: 2, updated: 0, kept: 2 });
+  });
+
+  it('organizes and filters environments by optional group/client tag and preserves groups across export/import', () => {
+    const profiles = [
+      normalizeProfile({ ...site('a', 'Prod'), group: '  Northwind  ' }),
+      normalizeProfile({ ...site('b', 'Test'), group: 'Northwind' }),
+      normalizeProfile({ ...site('c', 'Sandbox'), group: 'Contoso' }),
+      normalizeProfile({ ...site('d', 'Internal'), group: '   ' }),
+    ];
+    expect(profiles[0].group).toBe('Northwind');
+    expect(profiles[3]).not.toHaveProperty('group');
+    expect(profileGroups(profiles)).toEqual(['Contoso', 'Northwind']);
+    expect(filterProfiles(profiles, '', 'Northwind').map(p => p.id)).toEqual(['a', 'b']);
+    expect(filterProfiles(profiles, 'contoso').map(p => p.id)).toEqual(['c']);
+
+    const roundTrip = importProfiles(exportProfiles(profiles));
+    expect(roundTrip.map(p => p.group)).toEqual(['Northwind', 'Northwind', 'Contoso', undefined]);
   });
 });

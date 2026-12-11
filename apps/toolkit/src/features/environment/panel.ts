@@ -1,4 +1,4 @@
-import { buildScreenUrl, captureEnvironment, classifyEnvironment, environmentLabel, exportProfiles, filterProfiles, importProfiles, mergeProfiles, movePinned, normalizeProfile, profilePattern, setPinned, tenantFromUrl } from '../../../../../packages/core/src/environments';
+import { buildScreenUrl, captureEnvironment, classifyEnvironment, environmentLabel, exportProfiles, filterProfiles, importProfiles, mergeProfiles, movePinned, normalizeProfile, profileGroups, profilePattern, setPinned, tenantFromUrl } from '../../../../../packages/core/src/environments';
 import { storageGet, storageSet } from '../../../../../packages/core/src/chrome';
 import type { EnvironmentKind, EnvironmentProfile, PageContext } from '../../../../../packages/core/src/types';
 
@@ -8,6 +8,7 @@ const currentBadge = container.querySelector<HTMLElement>('#current')!;
 const screenText = container.querySelector<HTMLElement>('#screen')!;
 const status = container.querySelector<HTMLElement>('#status')!;
 const search = container.querySelector<HTMLInputElement>('#environment-search')!;
+const groupFilter = container.querySelector<HTMLSelectElement>('#environment-group');
 const count = container.querySelector<HTMLElement>('#environment-count')!;
 const captureButton = container.querySelector<HTMLButtonElement>('#capture-environment')!;
 const addSection = container.querySelector<HTMLDetailsElement>('#add-environment')!;
@@ -45,14 +46,35 @@ async function reorder(next: EnvironmentProfile[], focus: { id: string; action: 
   profilesElement.querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(focus.id)}"] [data-action="${focus.action}"]:not(:disabled)`)?.focus();
 }
 
+function renderGroupFilter() {
+  if (!groupFilter) return;
+  const groups = profileGroups(profiles);
+  const current = groupFilter.value;
+  groupFilter.hidden = groups.length === 0;
+  groupFilter.replaceChildren();
+  const allOpt = document.createElement('option');
+  allOpt.value = '';
+  allOpt.textContent = `All groups (${groups.length})`;
+  groupFilter.append(allOpt);
+  for (const g of groups) {
+    const opt = document.createElement('option');
+    opt.value = g;
+    opt.textContent = g;
+    groupFilter.append(opt);
+  }
+  groupFilter.value = groups.includes(current) ? current : '';
+}
+
 function render() {
+  renderGroupFilter();
   const current = activeUrl ? classifyEnvironment(activeUrl, profiles) : null;
   currentBadge.textContent = current ? environmentLabel(current) : 'UNCLASSIFIED';
   currentBadge.style.background = current?.color || '#68717b';
   screenText.textContent = screenId ? `Current screen: ${screenId}` : 'No validated Screen ID detected.';
-  const matches = filterProfiles(profiles, search.value);
+  const activeGroup = groupFilter?.value || '';
+  const matches = filterProfiles(profiles, search.value, activeGroup);
   count.textContent = !profiles.length ? 'No environments yet. Capture or add one below.'
-    : search.value.trim() ? `${matches.length} of ${profiles.length} environments` : `${profiles.length} environments`;
+    : (search.value.trim() || activeGroup) ? `${matches.length} of ${profiles.length} environments` : `${profiles.length} environments`;
   profilesElement.replaceChildren();
   const pinnedCount = profiles.filter(profile => profile.pinned !== undefined).length;
   for (const profile of matches) {
@@ -66,7 +88,7 @@ function render() {
     row.append(pin);
     const swatch = document.createElement('span'); swatch.className = 'environment-swatch'; swatch.style.background = profile.color;
     const text = document.createElement('span'); text.className = 'environment-text'; text.textContent = environmentLabel(profile);
-    const detail = document.createElement('small'); detail.textContent = [new URL(profile.baseUrl).host, profile.tenant].filter(Boolean).join(' · ');
+    const detail = document.createElement('small'); detail.textContent = [profile.group, new URL(profile.baseUrl).host, profile.tenant].filter(Boolean).join(' · ');
     text.append(detail); row.append(swatch, text);
     const actions = document.createElement('span'); actions.className = 'environment-actions';
     if (profile.id === current?.id) {
@@ -98,10 +120,11 @@ function render() {
 }
 
 search.addEventListener('input', render);
+groupFilter?.addEventListener('change', render);
 search.addEventListener('keydown', event => {
   if (event.key !== 'Enter') return;
   const current = activeUrl ? classifyEnvironment(activeUrl, profiles) : null;
-  const first = filterProfiles(profiles, search.value).find(profile => profile.id !== current?.id);
+  const first = filterProfiles(profiles, search.value, groupFilter?.value || '').find(profile => profile.id !== current?.id);
   if (first) { event.preventDefault(); openIn(first); }
 });
 
@@ -125,6 +148,8 @@ function stopEditing() {
 function startEditing(profile: EnvironmentProfile) {
   editingId = profile.id;
   field<HTMLInputElement>('name').value = profile.name;
+  const groupInput = form.elements.namedItem('group') as HTMLInputElement | null;
+  if (groupInput) groupInput.value = profile.group || '';
   field<HTMLInputElement>('baseUrl').value = profile.baseUrl;
   field<HTMLInputElement>('tenant').value = profile.tenant || '';
   field<HTMLSelectElement>('kind').value = profile.kind;
@@ -157,7 +182,8 @@ function readDraft() {
   const data = new FormData(form);
   const kind = String(data.get('kind')) as EnvironmentKind;
   if (!KINDS.includes(kind)) { draft = null; return; }
-  try { draft = normalizeProfile({ id: editingId || crypto.randomUUID(), name: String(data.get('name')), baseUrl: String(data.get('baseUrl')), tenant: String(data.get('tenant')) || undefined, kind, color: String(data.get('color')) }); }
+  const groupVal = String(data.get('group') || '').trim();
+  try { draft = normalizeProfile({ id: editingId || crypto.randomUUID(), name: String(data.get('name')), group: groupVal || undefined, baseUrl: String(data.get('baseUrl')), tenant: String(data.get('tenant')) || undefined, kind, color: String(data.get('color')) }); }
   catch { draft = null; }
 }
 form.addEventListener('input', readDraft); form.addEventListener('change', readDraft); readDraft();

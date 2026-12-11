@@ -61,6 +61,12 @@ const GROUPS: readonly (readonly [id: string, title: string, one: string, many: 
   ['inquiries', 'Generic inquiries', 'generic inquiry', 'generic inquiries'],
   ['dashboards', 'Dashboards', 'dashboard', 'dashboards'],
   ['rights', 'Access rights', 'access rights entry', 'access rights entries'],
+  ['bpevents', 'Business events', 'business event', 'business events'],
+  ['filters', 'Shared filters', 'shared filter', 'shared filters'],
+  ['push', 'Push notifications', 'push notification', 'push notifications'],
+  ['webhooks', 'Webhooks', 'webhook', 'webhooks'],
+  ['endpoints', 'Web service endpoints', 'web service endpoint', 'web service endpoints'],
+  ['scenarios', 'Import & export scenarios', 'import/export scenario', 'import/export scenarios'],
   ['reports', 'Reports', 'report', 'reports'],
   ['wiki', 'Wiki articles', 'wiki article', 'wiki articles'],
   ['files', 'Files', 'file', 'files']
@@ -221,6 +227,61 @@ export function inventoryFromProject(doc: Document): ProjectInventory | null {
         for (const id of roleGraphIds) group('rights').add(cut(id!), [mergeRule]);
       } else {
         group('rights').add(named(item, 'ScreenID'), [mergeRule]);
+      }
+    }
+    else if (type === 'BpEvent') {
+      const rows = descend(item, ['data-set', 'data', 'BPEvent', 'row']);
+      if (rows.length) {
+        for (const row of rows) group('bpevents').add(cut(withType(named(row, 'Name'), row.getAttribute('ScreenID'))), [row.getAttribute('Active') === 'False' && 'inactive']);
+      } else {
+        group('bpevents').add(named(item, 'Name'));
+      }
+    }
+    else if (type === 'SharedFilter') {
+      const rows = descend(item, ['data-set', 'data', 'FilterHeader', 'row']);
+      if (rows.length) {
+        for (const row of rows) group('filters').add(cut(withType(named(row, 'FilterName'), row.getAttribute('ScreenID'))));
+      } else {
+        group('filters').add(named(item, 'Name'));
+      }
+    }
+    else if (type === 'PushNotification') {
+      // Names and destination type only — never read Address or HeaderValue.
+      const rows = descend(item, ['data-set', 'data', 'PushNotificationsHook', 'row']);
+      if (rows.length) {
+        for (const row of rows) group('push').add(named(row, 'Name'), [row.getAttribute('Type'), row.getAttribute('Active') === 'False' && 'inactive']);
+      } else {
+        group('push').add(named(item, 'Name'));
+      }
+    }
+    else if (type === 'Webhook' || type === 'WebHook') {
+      const rows = descend(item, ['data-set', 'data', 'WebHook', 'row']);
+      if (rows.length) {
+        for (const row of rows) group('webhooks').add(named(row, 'Name'));
+      } else {
+        group('webhooks').add(named(item, 'Name'));
+      }
+    }
+    else if (type === 'EntityEndpoint') {
+      const endpoints = kids(item, 'Endpoint');
+      const rows = descend(item, ['data-set', 'data', 'EntityEndpoint', 'row']);
+      if (endpoints.length) {
+        for (const ep of endpoints) group('endpoints').add(cut(withType(named(ep, 'name'), ep.getAttribute('version'))));
+      } else if (rows.length) {
+        for (const row of rows) group('endpoints').add(cut(withType(named(row, 'InterfaceName'), row.getAttribute('GateVersion'))));
+      } else {
+        group('endpoints').add(cut(withType(named(item, 'name'), item.getAttribute('version'))));
+      }
+    }
+    else if (type === 'XportScenario') {
+      const rows = descend(item, ['data-set', 'data', 'SYMapping', 'row']);
+      if (rows.length) {
+        for (const row of rows) {
+          const kind = row.getAttribute('MappingType') === 'I' ? 'import' : row.getAttribute('MappingType') === 'E' ? 'export' : null;
+          group('scenarios').add(cut(withType(named(row, 'Name'), row.getAttribute('ScreenID'))), [kind]);
+        }
+      } else {
+        group('scenarios').add(named(item, 'Name'));
       }
     }
     else if (type === 'Report') group('reports').add(named(item, 'Name'));
@@ -454,7 +515,7 @@ export function touchedScreenIds(inventories: readonly ProjectInventory[]): stri
         if (group.id === 'pages' && /\.aspx$/i.test(entry.name)) add(pageName(entry.name));
         else if (group.id === 'files' && /^pages[\\/].*\.aspx$/i.test(entry.name)) add(pageName(entry.name));
         else if (group.id === 'modern' || group.id === 'automation') add(entry.name);
-        else if (group.id === 'sitemap' || group.id === 'inquiries' || group.id === 'dashboards' || group.id === 'rights') addBracketed(entry.name);
+        else if (group.id === 'sitemap' || group.id === 'inquiries' || group.id === 'dashboards' || group.id === 'rights' || group.id === 'bpevents' || group.id === 'filters' || group.id === 'scenarios') addBracketed(entry.name);
       }
     }
   }
@@ -569,6 +630,18 @@ export function analyzePackages(input: readonly NamedPackage[]): MultiPackageAna
           record('Dashboard', entry.name, entry.name, pkgIndex);
         } else if (group.id === 'rights') {
           record('Access rights', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'bpevents') {
+          record('Business event', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'filters') {
+          record('Shared filter', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'push') {
+          record('Push notification', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'webhooks') {
+          record('Webhook', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'endpoints') {
+          record('Web service endpoint', entry.name, entry.name, pkgIndex);
+        } else if (group.id === 'scenarios') {
+          record('Import/export scenario', entry.name, entry.name, pkgIndex);
         } else if (group.id === 'files') {
           if (/^pages[\\/].*\.aspx$/i.test(entry.name)) {
             record('Classic page', pageName(entry.name), entry.name, pkgIndex);
@@ -678,6 +751,127 @@ export function multiInventoryMarkdown(analysis: MultiPackageAnalysis): string {
   }
   for (const pkg of analysis.packages) {
     lines.push('', '---', '', inventoryMarkdown(pkg.fileName, pkg.inventory).trimEnd());
+  }
+  return lines.join('\n') + '\n';
+}
+
+// ---------- version diff (old package vs new package) ----------
+
+export interface ChangedEntryDiff {
+  name: string;
+  addedChildren: string[];
+  removedChildren: string[];
+  noteChanged?: { from: string; to: string };
+}
+
+export interface GroupDiff {
+  id: string;
+  title: string;
+  added: string[];
+  removed: string[];
+  changed: ChangedEntryDiff[];
+  unchangedCount: number;
+}
+
+export interface PackageDiff {
+  oldName: string;
+  newName: string;
+  oldVersion: string;
+  newVersion: string;
+  groups: GroupDiff[];
+  addedCount: number;
+  removedCount: number;
+  changedCount: number;
+}
+
+/**
+ * Compares two versions of a customization package (old -> new) strictly by item and member names.
+ * Shows what was added, removed, or changed inside DACs, tables, workflows, notes, etc.
+ */
+export function diffPackages(oldPkg: NamedPackage, newPkg: NamedPackage): PackageDiff {
+  const oldGroups = new Map(oldPkg.inventory.groups.map(g => [g.id, g]));
+  const newGroups = new Map(newPkg.inventory.groups.map(g => [g.id, g]));
+  const groups: GroupDiff[] = [];
+  let addedCount = 0, removedCount = 0, changedCount = 0;
+
+  for (const [id, title] of GROUPS) {
+    const og = oldGroups.get(id);
+    const ng = newGroups.get(id);
+    if (!og && !ng) continue;
+
+    const oldMap = new Map((og?.entries || []).map(e => [e.name.toLowerCase(), e]));
+    const newMap = new Map((ng?.entries || []).map(e => [e.name.toLowerCase(), e]));
+    const added: string[] = [];
+    const removed: string[] = [];
+    const changed: ChangedEntryDiff[] = [];
+    let unchangedCount = 0;
+
+    for (const [key, entry] of newMap) {
+      if (!oldMap.has(key)) {
+        added.push(entry.name);
+        continue;
+      }
+      const prev = oldMap.get(key)!;
+      const oldKids = new Set(prev.children || []);
+      const newKids = new Set(entry.children || []);
+      const addedChildren = [...newKids].filter(c => !oldKids.has(c));
+      const removedChildren = [...oldKids].filter(c => !newKids.has(c));
+      const prevNote = prev.note || '';
+      const nextNote = entry.note || '';
+      const noteChanged = prevNote !== nextNote ? { from: prevNote, to: nextNote } : undefined;
+      if (addedChildren.length || removedChildren.length || noteChanged) {
+        changed.push({ name: entry.name, addedChildren, removedChildren, ...(noteChanged ? { noteChanged } : {}) });
+      } else {
+        unchangedCount++;
+      }
+    }
+    for (const [key, entry] of oldMap) {
+      if (!newMap.has(key)) removed.push(entry.name);
+    }
+
+    if (added.length || removed.length || changed.length) {
+      addedCount += added.length;
+      removedCount += removed.length;
+      changedCount += changed.length;
+      groups.push({ id, title, added, removed, changed, unchangedCount });
+    }
+  }
+
+  return {
+    oldName: oldPkg.fileName,
+    newName: newPkg.fileName,
+    oldVersion: oldPkg.inventory.productVersion,
+    newVersion: newPkg.inventory.productVersion,
+    groups,
+    addedCount,
+    removedCount,
+    changedCount,
+  };
+}
+
+export function diffMarkdown(diff: PackageDiff): string {
+  const lines = [
+    `# Package diff: ${diff.oldName} → ${diff.newName}`,
+    '',
+    `${diff.addedCount} added · ${diff.removedCount} removed · ${diff.changedCount} changed`,
+  ];
+  if (diff.oldVersion || diff.newVersion) {
+    lines.push(`Acumatica version: ${diff.oldVersion || '(unspecified)'} → ${diff.newVersion || '(unspecified)'}`);
+  }
+  if (!diff.groups.length) {
+    lines.push('', 'No differences found between these two packages (by item names).');
+    return lines.join('\n') + '\n';
+  }
+  for (const g of diff.groups) {
+    lines.push('', `## ${g.title}`, '');
+    for (const name of g.added) lines.push(`- + Added: ${name}`);
+    for (const name of g.removed) lines.push(`- - Removed: ${name}`);
+    for (const ch of g.changed) {
+      const note = ch.noteChanged ? ` (${ch.noteChanged.from || 'none'} → ${ch.noteChanged.to || 'none'})` : '';
+      lines.push(`- ~ Changed: ${ch.name}${note}`);
+      for (const kid of ch.addedChildren) lines.push(`  - + ${kid}`);
+      for (const kid of ch.removedChildren) lines.push(`  - - ${kid}`);
+    }
   }
   return lines.join('\n') + '\n';
 }

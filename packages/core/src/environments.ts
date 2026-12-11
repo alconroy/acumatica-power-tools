@@ -24,8 +24,10 @@ export function normalizeProfile(profile: EnvironmentProfile): EnvironmentProfil
   const base = normalizeBase(profile.baseUrl);
   if (!['http:', 'https:'].includes(base.protocol)) throw new Error('Environment URLs must use HTTP or HTTPS.');
   if (base.username || base.password) throw new Error('Environment URLs cannot contain credentials.');
-  const { pinned, ...rest } = profile;
+  const { pinned, group, ...rest } = profile;
   const normalized: EnvironmentProfile = { ...rest, baseUrl: base.href.replace(/\/$/, '') };
+  const cleanGroup = typeof group === 'string' ? group.trim() : '';
+  if (cleanGroup) normalized.group = cleanGroup;
   if (Number.isInteger(pinned) && pinned! >= 0) normalized.pinned = pinned;
   return normalized;
 }
@@ -96,12 +98,24 @@ export function compareProfiles(a: EnvironmentProfile, b: EnvironmentProfile): n
   return (aPinned ? a.pinned! - b.pinned! : 0) || byName(a, b);
 }
 
-/** Case-insensitive match of every search word against type, name, tenant and host; pinned first, then by name. */
-export function filterProfiles(profiles: EnvironmentProfile[], query: string): EnvironmentProfile[] {
+/** Distinct sorted group/client names present across saved profiles. */
+export function profileGroups(profiles: readonly EnvironmentProfile[]): string[] {
+  const seen = new Map<string, string>();
+  for (const profile of profiles) {
+    const g = (profile.group || '').trim();
+    if (g && !seen.has(g.toLocaleLowerCase())) seen.set(g.toLocaleLowerCase(), g);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+}
+
+/** Case-insensitive match of every search word against type, name, group, tenant and host; optionally narrowed by group; pinned first, then by name. */
+export function filterProfiles(profiles: EnvironmentProfile[], query: string, group = ''): EnvironmentProfile[] {
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const wantGroup = group.trim().toLocaleLowerCase();
   return profiles
     .filter(profile => {
-      const text = `${profile.kind} ${profile.name} ${profile.tenant || ''} ${new URL(profile.baseUrl).host}`.toLocaleLowerCase();
+      if (wantGroup && (profile.group || '').trim().toLocaleLowerCase() !== wantGroup) return false;
+      const text = `${profile.kind} ${profile.name} ${profile.group || ''} ${profile.tenant || ''} ${new URL(profile.baseUrl).host}`.toLocaleLowerCase();
       return words.every(word => text.includes(word));
     })
     .sort(compareProfiles);
@@ -185,7 +199,7 @@ export function mergeProfiles(existing: EnvironmentProfile[], incoming: Environm
 }
 
 function sameProfile(a: EnvironmentProfile, b: EnvironmentProfile): boolean {
-  return (['id', 'name', 'baseUrl', 'tenant', 'kind', 'color', 'pinned'] as const).every(key => a[key] === b[key]);
+  return (['id', 'name', 'baseUrl', 'tenant', 'group', 'kind', 'color', 'pinned'] as const).every(key => a[key] === b[key]);
 }
 
 export { appPath, tenantFromUrl };

@@ -16,8 +16,8 @@ it('splits the tests between the people who use the system and the consultant, a
   const built = plan();
   expect(built.title).toBe('User acceptance tests: Fictional[26.100][1.0]');
   expect(built.parts.map(part => `${part.audience}: ${part.sections.map(item => item.title).join(' | ')}`)).toEqual([
-    'End user: Screen AR301000 | Screen GL301000 | Screen SO301000 | Screen ZZ301000 — Loyalty Tiers | Screen ZZ401000 — Loyalty History | Screen ZZLY5010 | Screen ZZLY6010 | Reports | Generic inquiries | Dashboards | Mobile app menu | Menus | Added fields',
-    'Consultant: Before testing starts | Compiled code | Code in the package | Database | Access rights | Classic and Modern UI gaps | Items this document does not list']);
+    'End user: Screen AR301000 | Screen GL301000 | Screen SO301000 | Screen ZZ301000 — Loyalty Tiers | Screen ZZ401000 — Loyalty History | Screen ZZLY5010 | Screen ZZLY6010 | Reports | Generic inquiries | Dashboards | Shared filters | Mobile app menu | Menus | Added fields',
+    'Consultant: Before testing starts | Compiled code | Code in the package | Database | Access rights | Business events | Classic and Modern UI gaps | Items this document does not list']);
   const ids = built.parts.map(part => part.sections.flatMap(item => item.rows.map(row => row.id)));
   expect(ids[0].slice(0, 3)).toEqual(['U-1', 'U-2', 'U-3']);
   expect(ids[1].slice(0, 2)).toEqual(['C-1', 'C-2']);
@@ -98,9 +98,11 @@ it('gives the consultant the publish, database, coverage and unlisted-item check
   expect(tests('Generic inquiries')).toContain('Open the generic inquiry ZZ-LoyaltyOrders (ZZGI0001) and check its results and filters. => It opens with no error message and shows the expected columns and rows.');
   expect(tests('Dashboards')).toEqual(['Open the dashboard Loyalty Overview (ZZ0001DB). => It opens with no error message and every widget loads its data.']);
   expect(tests('Access rights')).toEqual([`Sign in as an ordinary user with the agreed role and open Loyalty Tiers (ZZ301000) (GrantAll). => Access matches what was agreed for each role. ${AS_AGREED}`]);
+  expect(tests('Shared filters')).toEqual(['Select the shared filter Gold Tier Orders (SO301000) and verify the displayed records. => The filter is selectable and returns the agreed subset of records with no error.']);
+  expect(tests('Business events')).toEqual([`Trigger or review the business event ZZ-LoyaltyTierChanged (ZZ301000) on Business Events (SM302050). => The event fires and completes its subscribers as agreed. ${AS_AGREED}`]);
   expect(tests('Items this document does not list')).toEqual([
-    'The package also holds 1 item of type BpEvent. Find it in the Customization Project Editor and test it. => Each one is named in Notes with its own result.',
-    'The package also holds 1 item of type SharedFilter. Find it in the Customization Project Editor and test it. => Each one is named in Notes with its own result.']);
+    'The package also holds 1 item of type Locale. Find it in the Customization Project Editor and test it. => Each one is named in Notes with its own result.',
+    'The package also holds 1 item of type OAuthClient. Find it in the Customization Project Editor and test it. => Each one is named in Notes with its own result.']);
 });
 
 it('carries only names: no source, script, markup or definition reaches the document', () => {

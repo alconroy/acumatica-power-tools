@@ -413,3 +413,25 @@ it('compares results against a baseline CSV, filters to regressions, and clears 
   expect(regFilter.hidden).toBe(true);
   expect([...panel.container.querySelectorAll<HTMLElement>('.ut-result')].map(r => r.dataset.id)).toEqual(['SO301000', 'SO302000']);
 });
+
+it('offers Re-test issues after a finished run and re-runs only FAIL and WARN screens', async () => {
+  const panel = mount(); await panel.show();
+  panel.tickBox('Sales Orders');
+  panel.$('ut-start').click(); await tick();
+  const retest = panel.$<HTMLButtonElement>('ut-retest');
+  expect(retest.hidden).toBe(true);
+
+  panel.runners[0].remaining = [];
+  panel.runners[0].callbacks.onResult(result('SO301000', 'PASS'));
+  panel.runners[0].callbacks.onResult(result('SO302000', 'FAIL', 'Broken'));
+  panel.runners[0].callbacks.onResult(result('SO303000', 'WARN', 'Unknown ex'));
+  panel.runners[0].callbacks.onState('done', 'Complete.');
+
+  expect(retest.hidden).toBe(false);
+  expect(retest.textContent).toBe('Re-test 2 issues');
+
+  retest.click(); await tick();
+  expect(panel.runners).toHaveLength(2);
+  const [, retryScreens] = panel.runners[1].start.mock.calls[0];
+  expect(retryScreens.map((s: SelectedScreen) => s.screenId)).toEqual(['SO302000', 'SO303000']);
+});

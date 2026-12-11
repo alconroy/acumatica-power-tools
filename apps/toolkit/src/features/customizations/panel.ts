@@ -1,6 +1,6 @@
 import {
-  analyzePackages, compiledWarning, inventoryFromProject, inventoryMarkdown, inventorySummary, multiInventoryMarkdown, otherItemsText, touchedScreenIds,
-  type InventoryGroup, type MultiPackageAnalysis, type NamedPackage, type ProjectInventory
+  analyzePackages, compiledWarning, diffMarkdown, diffPackages, inventoryFromProject, inventoryMarkdown, inventorySummary, multiInventoryMarkdown, otherItemsText, touchedScreenIds,
+  type InventoryGroup, type MultiPackageAnalysis, type NamedPackage, type PackageDiff, type ProjectInventory
 } from '../../../../../packages/core/src/customization-project';
 import { readProjectXml, type PackageError } from '../../../../../packages/core/src/package-zip';
 import { buildMultiUatPlan, buildUatPlan, multiUatFileName, uatDocument, uatFileName } from '../../../../../packages/core/src/uat-plan';
@@ -29,11 +29,15 @@ export function mountCustomizationsPanel(container: HTMLElement, services: Panel
   const $ = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
   const chooser = $<HTMLInputElement>('#cz-file'), addButton = $<HTMLButtonElement>('#cz-add'), status = $('#cz-status'), result = $('#cz-result');
   const copyButton = $<HTMLButtonElement>('#cz-copy'), clearButton = $<HTMLButtonElement>('#cz-clear'), uatButton = $<HTMLButtonElement>('#cz-uat'), testUpgradeButton = $<HTMLButtonElement>('#cz-test-upgrade');
+  const copyDiffButton = container.querySelector<HTMLButtonElement>('#cz-copy-diff');
+  const swapDiffButton = container.querySelector<HTMLButtonElement>('#cz-swap-diff');
   let loaded: NamedPackage[] = [];
+  let diffReversed = false;
   let appendMode = false;
   // Each read batch takes a ticket; only the newest may show its result, and Clear retires them all.
   let ticket = 0;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let copyDiffTimer: ReturnType<typeof setTimeout> | undefined;
 
   function showStatus(text: string, error = false) { status.textContent = text; status.className = error ? 'error' : ''; }
   const line = (tag: string, text: string, className = '') => {
@@ -92,6 +96,55 @@ export function mountCustomizationsPanel(container: HTMLElement, services: Panel
     const other = $('#cz-other'); other.hidden = !inventory.other.length; other.textContent = inventory.other.length ? `Also contains: ${otherItemsText(inventory)}` : '';
   }
 
+  function currentDiff(): PackageDiff | null {
+    if (loaded.length !== 2) return null;
+    const [a, b] = diffReversed ? [loaded[1], loaded[0]] : [loaded[0], loaded[1]];
+    return diffPackages(a, b);
+  }
+
+  function renderDiffSection(diff: PackageDiff): HTMLDetailsElement {
+    const section = document.createElement('details');
+    section.className = 'cz-group cz-diff';
+    section.id = 'cz-diff';
+    const total = diff.addedCount + diff.removedCount + diff.changedCount;
+    const summary = document.createElement('summary');
+    summary.append(
+      line('span', `Version diff: ${diff.oldName} → ${diff.newName}`),
+      line('small', total ? `+${diff.addedCount} / -${diff.removedCount} / ~${diff.changedCount}` : 'no name changes')
+    );
+    section.append(summary);
+    if (!diff.groups.length) {
+      section.append(line('p', 'No item-name differences found between these two packages.', 'empty cz-hint'));
+      return section;
+    }
+    for (const g of diff.groups) {
+      const groupEl = document.createElement('div');
+      groupEl.className = 'cz-entry';
+      const head = document.createElement('div');
+      head.className = 'cz-head';
+      head.append(line('span', g.title, 'cz-name'));
+      const parts = [
+        g.added.length ? `+${g.added.length}` : '',
+        g.removed.length ? `-${g.removed.length}` : '',
+        g.changed.length ? `~${g.changed.length}` : '',
+      ].filter(Boolean).join(' · ');
+      if (parts) head.append(line('small', parts));
+      groupEl.append(head);
+      const list = document.createElement('ul');
+      for (const name of g.added) list.append(line('li', `+ Added: ${name}`, 'cz-diff-add'));
+      for (const name of g.removed) list.append(line('li', `- Removed: ${name}`, 'cz-diff-rem'));
+      for (const ch of g.changed) {
+        const note = ch.noteChanged ? ` (${ch.noteChanged.from || 'none'} → ${ch.noteChanged.to || 'none'})` : '';
+        list.append(line('li', `~ Changed: ${ch.name}${note}`, 'cz-diff-chg'));
+        for (const kid of ch.addedChildren) list.append(line('li', `  + ${kid}`, 'cz-diff-add'));
+        for (const kid of ch.removedChildren) list.append(line('li', `  - ${kid}`, 'cz-diff-rem'));
+      }
+      groupEl.append(list);
+      section.append(groupEl);
+    }
+    return section;
+  }
+
   function renderMulti(analysis: MultiPackageAnalysis) {
     $('#cz-name').textContent = `${analysis.packages.length} packages (publish order)`;
     $('#cz-details').replaceChildren(...analysis.packages.map(pkg => {
@@ -131,6 +184,9 @@ export function mountCustomizationsPanel(container: HTMLElement, services: Panel
       sections.push(coverage);
     }
 
+    const diff = currentDiff();
+    if (diff) sections.push(renderDiffSection(diff));
+
     for (const pkg of analysis.packages) {
       const section = document.createElement('details'); section.className = 'cz-group cz-pkg';
       const summary = document.createElement('summary');
@@ -152,6 +208,9 @@ export function mountCustomizationsPanel(container: HTMLElement, services: Panel
     const screenIds = hasPackages ? touchedScreenIds(loaded.map(pkg => pkg.inventory)) : [];
     result.hidden = !hasPackages;
     addButton.hidden = !hasPackages;
+    const isPair = loaded.length === 2;
+    if (copyDiffButton) copyDiffButton.hidden = !isPair;
+    if (swapDiffButton) swapDiffButton.hidden = !isPair;
     copyButton.disabled = clearButton.disabled = uatButton.disabled = !hasPackages;
     uatButton.title = '';
     testUpgradeButton.disabled = !screenIds.length;
@@ -197,6 +256,7 @@ export function mountCustomizationsPanel(container: HTMLElement, services: Panel
       loaded = merged;
     } else {
       loaded = valid;
+      diffReversed = false;
     }
     showStatus(errors.length ? `Skipped: ${errors.join(' ')}` : '', errors.length > 0);
     render();
@@ -246,6 +306,21 @@ export function mountCustomizationsPanel(container: HTMLElement, services: Panel
       copyTimer = setTimeout(() => { copyButton.textContent = 'Copy inventory'; copyButton.classList.remove('copied'); }, 2000);
     } catch { showStatus('Clipboard access failed. Keep the panel open and try again.', true); }
   })());
+  copyDiffButton?.addEventListener('click', () => void (async () => {
+    const diff = currentDiff();
+    if (!diff) return;
+    try {
+      await navigator.clipboard.writeText(diffMarkdown(diff));
+      copyDiffButton.textContent = 'Copied ✓'; copyDiffButton.classList.add('copied');
+      clearTimeout(copyDiffTimer);
+      copyDiffTimer = setTimeout(() => { copyDiffButton.textContent = 'Copy diff'; copyDiffButton.classList.remove('copied'); }, 2000);
+    } catch { showStatus('Clipboard access failed. Keep the panel open and try again.', true); }
+  })());
+  swapDiffButton?.addEventListener('click', () => {
+    if (loaded.length !== 2) return;
+    diffReversed = !diffReversed;
+    render();
+  });
   // A Word document of plain-English tests built from the same names. It is made here and saved as a file; nothing is sent anywhere.
   uatButton.addEventListener('click', () => {
     if (!loaded.length) return;
@@ -268,7 +343,7 @@ export function mountCustomizationsPanel(container: HTMLElement, services: Panel
     const label = loaded.length === 1 ? loaded[0].fileName : `${loaded.length} customization packages`;
     services.openUpgradeScreens?.(screenIds, label);
   });
-  clearButton.addEventListener('click', () => { ticket++; loaded = []; showStatus(''); render(); });
+  clearButton.addEventListener('click', () => { ticket++; loaded = []; diffReversed = false; showStatus(''); render(); });
 
   render();
   // The inventory came from files, not from the page, so neither a new page nor a new tab changes it.

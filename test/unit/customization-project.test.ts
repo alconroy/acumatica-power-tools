@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { COMBINED_COVERAGE_HINT, CONFLICTS_HINT, COVERAGE_HINT, ENTRY_LIMIT, NAME_LIMIT, NO_NAME, analyzePackages, compiledFiles, compiledWarning, inventoryFromProject, inventoryMarkdown, inventorySummary, multiInventoryMarkdown, otherItemsText, touchedScreenIds } from '../../packages/core/src/customization-project';
+import { COMBINED_COVERAGE_HINT, CONFLICTS_HINT, COVERAGE_HINT, ENTRY_LIMIT, NAME_LIMIT, NO_NAME, analyzePackages, compiledFiles, compiledWarning, diffMarkdown, diffPackages, inventoryFromProject, inventoryMarkdown, inventorySummary, multiInventoryMarkdown, otherItemsText, touchedScreenIds } from '../../packages/core/src/customization-project';
 
 const xml = readFileSync('test/fixtures/project.xml', 'utf8');
 const parse = (text: string) => new DOMParser().parseFromString(text, 'application/xml');
@@ -10,8 +10,8 @@ const group = (id: string, inventory = fixture()) => inventory.groups.find(item 
 it('reads the package details and lists the groups in a fixed order', () => {
   const inventory = fixture();
   expect(inventory).toMatchObject({ productVersion: '26.100', description: 'Fictional loyalty add-on', level: '200', isv: true });
-  expect(inventory.groups.map(item => item.id)).toEqual(['pages', 'modern', 'automation', 'code', 'dacs', 'tables', 'sql', 'mobile', 'sitemap', 'inquiries', 'dashboards', 'rights', 'reports', 'wiki', 'files']);
-  expect(inventorySummary(inventory)).toBe('4 Classic pages · 5 Modern UI screens · 3 workflow items · 2 code items · 1 data access class · 2 table changes · 4 database scripts · 4 mobile app screens · 4 site map entries · 2 generic inquiries · 1 dashboard · 1 access rights entry · 1 report · 2 wiki articles · 4 files');
+  expect(inventory.groups.map(item => item.id)).toEqual(['pages', 'modern', 'automation', 'code', 'dacs', 'tables', 'sql', 'mobile', 'sitemap', 'inquiries', 'dashboards', 'rights', 'bpevents', 'filters', 'reports', 'wiki', 'files']);
+  expect(inventorySummary(inventory)).toBe('4 Classic pages · 5 Modern UI screens · 3 workflow items · 2 code items · 1 data access class · 2 table changes · 4 database scripts · 4 mobile app screens · 4 site map entries · 2 generic inquiries · 1 dashboard · 1 access rights entry · 1 business event · 1 shared filter · 1 report · 2 wiki articles · 4 files');
 });
 
 it('names every item from its own attribute', () => {
@@ -165,25 +165,27 @@ it('lists site map rows with their Screen ID and the workspaces on one line', ()
   expect(group('sitemap').entries.map(entry => entry.name)).toEqual(['Loyalty Tiers (ZZ301000)', 'Loyalty History (ZZ401000)', 'External Loyalty Portal', 'Workspaces: Loyalty']);
 });
 
-it('lists generic inquiries, dashboards and access rights by name only', () => {
+it('lists generic inquiries, dashboards, access rights, business events and shared filters by name only', () => {
   expect(group('inquiries').entries).toEqual([{ name: 'ZZ-LoyaltyOrders (ZZGI0001)' }, { name: 'ZZ-LoyaltyPoints' }]);
   expect(group('dashboards').entries).toEqual([{ name: 'Loyalty Overview (ZZ0001DB)' }]);
   expect(group('rights').entries).toEqual([{ name: 'Loyalty Tiers (ZZ301000)', note: 'GrantAll' }]);
+  expect(group('bpevents').entries).toEqual([{ name: 'ZZ-LoyaltyTierChanged (ZZ301000)' }]);
+  expect(group('filters').entries).toEqual([{ name: 'Gold Tier Orders (SO301000)' }]);
 });
 
 it('lists an unknown item under its own element name and leaves Info out', () => {
   const inventory = fixture();
-  expect(inventory.other).toEqual([{ element: 'BpEvent', count: 1 }, { element: 'SharedFilter', count: 1 }]);
-  expect(otherItemsText(inventory)).toBe('BpEvent × 1, SharedFilter × 1');
+  expect(inventory.other).toEqual([{ element: 'Locale', count: 1 }, { element: 'OAuthClient', count: 1 }]);
+  expect(otherItemsText(inventory)).toBe('Locale × 1, OAuthClient × 1');
 });
 
 it('accounts for every root item', () => {
   const doc = parse(xml), inventory = inventoryFromProject(doc)!;
   const names = Array.from(doc.documentElement.children).map(item => item.nodeName);
-  const mapped = { Page: 'pages', Graph: 'code', DAC: 'dacs', Sql: 'sql', File: 'files', Report: 'reports', GenericInquiryScreen: 'inquiries', Dashboard: 'dashboards', ScreenWithRights: 'rights' } as Record<string, string>;
+  const mapped = { Page: 'pages', Graph: 'code', DAC: 'dacs', Sql: 'sql', File: 'files', Report: 'reports', GenericInquiryScreen: 'inquiries', Dashboard: 'dashboards', ScreenWithRights: 'rights', BpEvent: 'bpevents', SharedFilter: 'filters' } as Record<string, string>;
   // Items that are one entry each: the group's count equals the number of items in the file.
   for (const [element, id] of Object.entries(mapped)) expect(group(id, inventory).count).toBe(names.filter(name => name === element).length);
-  const known = new Set([...Object.keys(mapped), 'Info', 'Automation', 'Table', 'MobileSiteMap', 'PerTenantFile', 'SiteMapNode', 'WikiArticle', 'DashboardV2']);
+  const known = new Set([...Object.keys(mapped), 'Info', 'Automation', 'Table', 'MobileSiteMap', 'PerTenantFile', 'SiteMapNode', 'WikiArticle', 'DashboardV2', 'PushNotification', 'Webhook', 'WebHook', 'EntityEndpoint', 'XportScenario']);
   expect(inventory.other.reduce((sum, item) => sum + item.count, 0)).toBe(names.filter(name => !known.has(name)).length);
 });
 
@@ -201,7 +203,50 @@ it('writes the same names as Markdown', () => {
   expect(markdown).toContain('\n## Data access classes (1)\n\n- PX.Objects.SO.SOOrder\n  - UsrLoyaltyPoints (int)\n');
   expect(markdown).toContain('- Bin\\Fictional.Loyalty.dll — compiled code, contents not listed\n');
   expect(markdown).toContain('\n## Generic inquiries (2)\n\n- ZZ-LoyaltyOrders (ZZGI0001)\n- ZZ-LoyaltyPoints\n');
-  expect(markdown).toContain('\nAlso contains: BpEvent × 1, SharedFilter × 1\n');
+  expect(markdown).toContain('\nAlso contains: Locale × 1, OAuthClient × 1\n');
+});
+
+it('lists PushNotification, Webhook, EntityEndpoint and XportScenario by name only without leaking addresses or secrets', () => {
+  const expanded = inventoryFromProject(parse(`
+    <Customization product-version="26.100">
+      <PushNotification><data-set><data><PushNotificationsHook><row Name="OrderSyncHook" Type="WEBHOOK" Address="https://secret.example/token=SECRET-URL" HeaderValue="SECRET-BEARER" Active="True" /></PushNotificationsHook></data></data-set></PushNotification>
+      <Webhook><data-set><data><WebHook><row Name="StripeInbound" Handler="SECRET-HANDLER" /></WebHook></data></data-set></Webhook>
+      <EntityEndpoint><Endpoint name="LoyaltyAPI" version="24.200.001"><TopLevelEntity name="SECRET-ENTITY" /></Endpoint></EntityEndpoint>
+      <XportScenario><data-set><data><SYMapping><row Name="Import Loyalty Tiers" MappingType="I" ScreenID="ZZ301000" /></SYMapping></data></data-set></XportScenario>
+    </Customization>
+  `))!;
+  expect(group('push', expanded).entries).toEqual([{ name: 'OrderSyncHook', note: 'WEBHOOK' }]);
+  expect(group('webhooks', expanded).entries).toEqual([{ name: 'StripeInbound' }]);
+  expect(group('endpoints', expanded).entries).toEqual([{ name: 'LoyaltyAPI (24.200.001)' }]);
+  expect(group('scenarios', expanded).entries).toEqual([{ name: 'Import Loyalty Tiers (ZZ301000)', note: 'import' }]);
+  expect(touchedScreenIds([expanded])).toEqual(['ZZ301000']);
+  expect(JSON.stringify(expanded)).not.toContain('SECRET');
+});
+
+it('diffs two package versions by item and child member names only', () => {
+  const oldInv = inventoryFromProject(parse(`
+    <Customization product-version="25.200">
+      <Page path="~/pages/so/so301000.aspx" />
+      <Page path="~/pages/ar/ar301000.aspx" />
+      <DAC type="PX.Objects.SO.SOOrder"><Field FieldName="UsrOldField" TypeName="string" /><Field FieldName="UsrKeepField" TypeName="int" /></DAC>
+    </Customization>
+  `))!;
+  const newInv = inventoryFromProject(parse(`
+    <Customization product-version="26.100">
+      <Page path="~/pages/so/so301000.aspx" />
+      <PerTenantFile AppRelativePath="screens/SO/SO301000/x.html" ScreenId="SO301000" />
+      <DAC type="PX.Objects.SO.SOOrder"><Field FieldName="UsrKeepField" TypeName="int" /><Field FieldName="UsrNewField" TypeName="bool" /></DAC>
+    </Customization>
+  `))!;
+  const diff = diffPackages({ fileName: 'Loyalty-v1.zip', inventory: oldInv }, { fileName: 'Loyalty-v2.zip', inventory: newInv });
+  expect(diff).toMatchObject({ addedCount: 1, removedCount: 1, changedCount: 1, oldVersion: '25.200', newVersion: '26.100' });
+  const md = diffMarkdown(diff);
+  expect(md).toContain('# Package diff: Loyalty-v1.zip → Loyalty-v2.zip');
+  expect(md).toContain('- + Added: SO301000');
+  expect(md).toContain('- - Removed: ~/pages/ar/ar301000.aspx');
+  expect(md).toContain('- ~ Changed: PX.Objects.SO.SOOrder');
+  expect(md).toContain('  - + UsrNewField (bool)');
+  expect(md).toContain('  - - UsrOldField (string)');
 });
 
 it('uses a placeholder for a missing name and never guesses one', () => {

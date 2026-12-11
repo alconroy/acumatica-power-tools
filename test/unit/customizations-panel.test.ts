@@ -48,8 +48,8 @@ it('starts empty and shows the inventory of a chosen package', async () => {
   expect($('#cz-name').textContent).toBe('Fictional[26.100][1.0].zip');
   expect([...$('#cz-details').children].map(item => item.textContent)).toEqual(['Built for Acumatica 26.100', 'Fictional loyalty add-on', 'Marked as an ISV solution']);
   expect($('#cz-counts').textContent).toContain('4 Classic pages · 5 Modern UI screens · 3 workflow items');
-  expect(groupTitles(container)).toEqual(['Classic and Modern UI', 'Customized Classic pages', 'Modern UI screens', 'Workflows and automation', 'Code items', 'Data access classes', 'Table changes', 'Database scripts', 'Mobile app screens', 'Site map', 'Generic inquiries', 'Dashboards', 'Access rights', 'Reports', 'Wiki articles', 'Files']);
-  expect($('#cz-other').textContent).toBe('Also contains: BpEvent × 1, SharedFilter × 1');
+  expect(groupTitles(container)).toEqual(['Classic and Modern UI', 'Customized Classic pages', 'Modern UI screens', 'Workflows and automation', 'Code items', 'Data access classes', 'Table changes', 'Database scripts', 'Mobile app screens', 'Site map', 'Generic inquiries', 'Dashboards', 'Access rights', 'Business events', 'Shared filters', 'Reports', 'Wiki articles', 'Files']);
+  expect($('#cz-other').textContent).toBe('Also contains: Locale × 1, OAuthClient × 1');
   const dac = [...container.querySelectorAll('.cz-entry')].find(entry => entry.querySelector('.cz-name')!.textContent === 'PX.Objects.SO.SOOrder')!;
   expect(dac.querySelector('small')!.textContent).toBe('3 fields');
   expect([...dac.querySelectorAll('li')].map(item => item.textContent)).toContain('UsrLoyaltyPoints (int)');
@@ -113,6 +113,12 @@ it('highlights the drop area for dragged files, compares two dropped packages, a
   expect(($('#cz-conflicts') as HTMLDetailsElement).open).toBe(true);
   expect($('#cz-conflicts summary small').textContent).toBe('2 conflicts');
   expect($('#cz-coverage').textContent).toContain('AR301000 (split across packages)');
+  // Version diff, Copy diff, and Swap old/new appear for a 2-package comparison.
+  expect($('#cz-diff').textContent).toContain('Version diff: b.zip → a.zip');
+  expect(($('#cz-copy-diff') as HTMLButtonElement).hidden).toBe(false);
+  expect(($('#cz-swap-diff') as HTMLButtonElement).hidden).toBe(false);
+  ($('#cz-swap-diff') as HTMLButtonElement).click();
+  expect($('#cz-diff').textContent).toContain('Version diff: a.zip → b.zip');
   const uatBtn = $('#cz-uat') as HTMLButtonElement;
   expect(uatBtn.disabled).toBe(false);
   const clickedDownloads: string[] = [];
@@ -246,7 +252,7 @@ it('saves a UAT document as a Word file built from the shown inventory', async (
   uat.click();
   expect(clicked).toEqual([{ download: 'Fictional[26.100][1.0] UAT.docx', href: 'blob:fictional' }]);
   expect(blobs[0].type).toBe(DOCX_TYPE);
-  expect(status()).toBe('Saved Fictional[26.100][1.0] UAT.docx: 54 tests. Compiled code is flagged in it for separate documentation and testing.');
+  expect(status()).toBe('Saved Fictional[26.100][1.0] UAT.docx: 56 tests. Compiled code is flagged in it for separate documentation and testing.');
   // The file is a real Word package holding the tests and the compiled code warning, and nothing but names.
   const bytes = await new Promise<ArrayBuffer>(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result as ArrayBuffer); reader.readAsArrayBuffer(blobs[0]); });
   const body = strFromU8(unzipSync(new Uint8Array(bytes))['word/document.xml']);

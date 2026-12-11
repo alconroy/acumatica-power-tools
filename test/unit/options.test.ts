@@ -7,11 +7,29 @@ it('defaults resolver off and saves a custom prompt in local storage', async()=>
   vi.resetModules();await import('../../apps/toolkit/src/options');
   const prompt=document.querySelector<HTMLTextAreaElement>('#prompt')!,experimental=document.querySelector<HTMLInputElement>('#experimental')!,redact=document.querySelector<HTMLInputElement>('#redact-for-ai')!;
   await vi.waitFor(()=>expect(prompt.value).toBe(PROMPT_PRESETS[0].text));
-  expect(experimental.checked).toBe(false);expect(redact.checked).toBe(true);expect(document.querySelector('#new-tab')).toBeNull();
+  expect(experimental.checked).toBe(false);expect(redact.checked).toBe(false);expect(document.querySelector('#new-tab')).toBeNull();
   prompt.value='Custom {screenId} {unknown}';prompt.dispatchEvent(new Event('input'));expect(document.querySelector<HTMLSelectElement>('#preset')!.value).toBe('custom');
   experimental.checked=true;document.querySelector('form')!.dispatchEvent(new Event('submit',{cancelable:true}));
-  await vi.waitFor(()=>expect(set).toHaveBeenCalledWith({aiPrompt:'Custom {screenId} {unknown}',experimentalClassicResolver:true,redactForAi:true}));
+  await vi.waitFor(()=>expect(set).toHaveBeenCalledWith({aiPrompt:'Custom {screenId} {unknown}',experimentalClassicResolver:true,redactForAi:false}));
   expect(document.querySelector('#version')!.textContent).toBe('1.0.0');vi.unstubAllGlobals();
+});
+
+it('locks Redact for AI on and disables experimental resolver when enforced by managed policy', async()=>{
+  document.body.innerHTML=readFileSync('apps/toolkit/public/options.html','utf8');const set=vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('chrome',{
+    runtime:{getManifest:()=>({version:'1.2.0'})},
+    storage:{
+      local:{get:async()=>({experimentalClassicResolver:true,redactForAi:false}),set},
+      managed:{get:(_keys:string[],cb:(items:Record<string,unknown>)=>void)=>cb({redactForAi:true,experimentalClassicResolver:false})}
+    }
+  });
+  vi.resetModules();await import('../../apps/toolkit/src/options');
+  const experimental=document.querySelector<HTMLInputElement>('#experimental')!,redact=document.querySelector<HTMLInputElement>('#redact-for-ai')!;
+  await vi.waitFor(()=>expect(redact.disabled).toBe(true));
+  expect(redact.checked).toBe(true);
+  expect(experimental.disabled).toBe(true);
+  expect(experimental.checked).toBe(false);
+  vi.unstubAllGlobals();
 });
 
 it.each([

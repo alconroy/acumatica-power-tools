@@ -1,3 +1,4 @@
+import { readManagedPolicy } from '../../../packages/core/src/chrome';
 import { buildSafeScreenLink } from '../../../packages/core/src/links';
 import { classifyEnvironment } from '../../../packages/core/src/environments';
 import { redactForAi } from '../../../packages/core/src/redact';
@@ -15,9 +16,12 @@ export function fillPrompt(text: string, context: Record<string, string>): strin
   return text.replace(/\{([^{}]+)\}/g, (match, key: string) => allowed.has(key) && Object.hasOwn(context, key) ? context[key] : match);
 }
 export async function copyForAI(text: string, page: PageContext): Promise<string> {
-  const settings = await chrome.storage.local.get(['aiPrompt', 'environmentProfiles', 'redactForAi']);
+  const [settings, managed] = await Promise.all([
+    chrome.storage.local.get(['aiPrompt', 'environmentProfiles', 'redactForAi']),
+    readManagedPolicy(),
+  ]);
   const profile = classifyEnvironment(page.url, (settings.environmentProfiles || []) as EnvironmentProfile[]);
-  const shouldRedact = settings.redactForAi !== false;
+  const shouldRedact = managed.redactForAi === true || settings.redactForAi === true;
   const prompt = fillPrompt(settings.aiPrompt ?? PROMPT_PRESETS[0].text, {
     screenId: page.screenId.value || 'Not exposed by this UI', screenName: page.screenName.value || 'Not exposed by this UI',
     ui: page.ui, environment: profile?.name || 'UNCLASSIFIED', url: buildSafeScreenLink(page, false)

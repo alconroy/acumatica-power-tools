@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Acumatica Power Tools",
-  "version": "1.1.15",
+  "version": "1.2.0",
   "description": "Inspect fields, label environments and jump to developer screens on any Acumatica site. Local only, no data leaves the browser.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel", "clipboardWrite"],
@@ -11,6 +11,12 @@
   "action": {
     "default_title": "Acumatica Power Tools",
     "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+A" },
+      "description": "Open Acumatica Power Tools"
+    }
   },
   "side_panel": { "default_path": "panel.html" },
   "options_ui": { "page": "options.html", "open_in_tab": true },
